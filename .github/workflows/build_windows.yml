@@ -56,7 +56,7 @@ jobs:
               for target, plist, want_sha in specs:
                   buf = bytearray()
                   for pname in plist:
-                      b = Path("parts", pname).read_bytes()
+                      b = Path("parts", pname).read_bytes().replace(b"\r\n", b"\n")
                       if pname in fix_nl:
                           b += b"\n"
                       buf.extend(b)
