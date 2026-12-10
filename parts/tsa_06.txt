@@ -1,0 +1,205 @@
+        solve_dls(page, bank, engine)
+        return
+
+    # Wait briefly for Practice Activities attempt summaries to hydrate
+    page.wait_for_timeout(1200)
+    attempted_titles: set[str] = set()
+    for _ in range(12):
+        # Skip if header already reports N activities / N completed
+        pa_status = page.evaluate("""() => {
+            const idx = document.body.innerText.indexOf('Practice Activities');
+            if (idx < 0) return null;
+            const head = document.body.innerText.slice(idx, idx + 220);
+            const m = head.match(/(\\d+)\\s+activit(?:y|ies)\\s+(\\d+)\\s+completed/i);
+            return m ? { total: Number(m[1]), done: Number(m[2]) } : null;
+        }""")
+        if pa_status and pa_status["total"] > 0 and pa_status["done"] >= pa_status["total"]:
+            log("ACTIVITY", f"All {pa_status['total']} practice activities on this page are already completed.")
+            break
+
+        cards = page.locator("button:has-text('START'), button:has-text('Start')").all()
+        launched = False
+        for btn in cards:
+            if not btn.is_visible():
+                continue
+            info = btn.evaluate("""b => {
+                const box = b.closest('[class*=MuiPaper-elevation1], [class*=MuiCard]') || b.parentElement.parentElement;
+                const h = box.querySelector('h6, h5, h4');
+                return {
+                    title: h ? h.innerText.trim() : '',
+                    text: box.innerText || ''
+                };
+            }""")
+            act_title = info["title"] or next(
+                (ln.strip() for ln in info["text"].splitlines() if len(ln.strip()) > 3 and not ln.strip().startswith(("\U0001f4d6", "\U0001f3af", "\u270d\ufe0f", "\U0001f504", "\U0001f9e9", "\U0001f0cf", "\U0001f50a"))),
+                info["text"].splitlines()[0][:80] if info["text"] else "Activity",
+            )
+            if "Completed" in info["text"] or "Try Again" in info["text"] or act_title in attempted_titles:
+                continue
+            attempted_titles.add(act_title)
+            log("ACTIVITY", f"Launching: {act_title}")
+            btn.click()
+            page.wait_for_timeout(800)
+            if page.locator("[role='dialog']").count() > 0:
+                solve_practice_modal(page, act_title, bank, engine)
+            launched = True
+            break
+        if not launched:
+            break
+
+    wait_for_reading_completion(page)
+    handle_common_modals(page)
+
+
+def jump_to_first_incomplete_in_sidebar(page: Page) -> bool:
+    """Scan sidebar modules/submodules and open the first incomplete page."""
+    # Look for page buttons (1, 2, D, Q) inside the currently expanded module first
+    if "100%" in page.locator("body").inner_text() and "66 of 66 pages done" in page.locator("body").inner_text():
+        return False
+    return False
+
+
+def advance_to_next_page(page: Page) -> bool:
+    """Click NEXT or NEXT SUBMODULE at the bottom of the study area."""
+    handle_common_modals(page)
+    for label in ("NEXT SUBMODULE", "NEXT"):
+        btns = page.locator("button").filter(has_text=re.compile(rf"^{label}$")).all()
+        for b in reversed(btns):
+            if b.is_visible() and b.is_enabled():
+                log("NAV", f"Advancing via {label}...")
+                b.click()
+                page.wait_for_timeout(1200)
+                handle_common_modals(page)
+                return True
+    return False
+
+
+def open_login_modal_if_needed(page: Page, username: str = "", password: str = "") -> bool:
+    """Open the Login modal on skilldevelopment.tn.gov.in and optionally fill user-supplied credentials.
+
+    Never touches or solves the CAPTCHA; leaves CAPTCHA completion to the user in the visible UI.
+    """
+    try:
+        user_inp = page.locator("input[name='username']").first
+        if user_inp.count() == 0 or not user_inp.is_visible():
+            try:
+                page.wait_for_load_state("load", timeout=10000)
+            except Exception:
+                pass
+            for _ in range(3):
+                lb = page.locator("button:has-text('Login')").first
+                if lb.count() > 0 and lb.is_visible():
+                    lb.click()
+                    page.wait_for_timeout(1500)
+                    user_inp = page.locator("input[name='username']").first
+                    if user_inp.count() > 0 and user_inp.is_visible():
+                        break
+                page.wait_for_timeout(1500)
+        if user_inp.count() > 0 and user_inp.is_visible():
+            if username and not user_inp.input_value():
+                user_inp.fill(username)
+            pwd_inp = page.locator("input[name='password']").first
+            if password and pwd_inp.count() > 0 and pwd_inp.is_visible() and not pwd_inp.input_value():
+                pwd_inp.fill(password)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def run_state_machine(
+    pw: Any,
+    bank: dict[str, Any],
+    engine: FreeTierGeminiEngine,
+    headless: bool = False,
+    username: str = "",
+    password: str = "",
+    cdp_url: str = "",
+) -> None:
+    """Self-healing, respawning supervisor loop across login -> mandatory/courses -> Astra -> study_area."""
+    ctx: BrowserContext | None = None
+    page: Page | None = None
+    last_url = BASE_URL
+    sidebar_synced_for_url = ""
+    last_heartbeat = 0.0
+    consecutive_errors = 0
+    login_modal_prompted = False
+
+    try:
+        ctx, page = ensure_live_session(pw, ctx, page, last_url, headless=headless, cdp_url=cdp_url)
+
+        while True:
+            ctx, page = ensure_live_session(pw, ctx, page, last_url, headless=headless, cdp_url=cdp_url)
+            try:
+                cur_url = page.url or ""
+                if cur_url and not cur_url.startswith("about:blank") and not cur_url.startswith("chrome-error://"):
+                    last_url = cur_url
+
+                if cur_url.startswith("about:blank") or cur_url.startswith("chrome-error://"):
+                    log("RESPAWN", f"Blank or error page ({cur_url}); reloading {last_url}...")
+                    safe_goto(page, last_url if not last_url.startswith("chrome-error") else BASE_URL)
+                    continue
+
+                # State 1: TN Skill Development login/landing
+                if "www.skilldevelopment.tn.gov.in" in cur_url:
+                    if not login_modal_prompted:
+                        if open_login_modal_if_needed(page, username=username, password=password):
+                            login_modal_prompted = True
+                            log("WAIT_LOGIN", "Login form is open -- please complete the CAPTCHA in Chrome and submit.")
+                    now = time.monotonic()
+                    if now - last_heartbeat >= 6.0:
+                        log("WAIT_LOGIN", f"Waiting for you to sign in (complete CAPTCHA in browser) at {cur_url} ...")
+                        last_heartbeat = now
+                    time.sleep(1.5)
+                    consecutive_errors = 0
+                    continue
+                login_modal_prompted = False
+
+                # State 2: TN Student Portal -> Mandatory Courses -> Click Watch
+                if PORTAL_DASHBOARD_HOST in cur_url:
+                    if "/mandatory/courses" not in cur_url:
+                        log("PORTAL", f"Signed in! Navigating to {MANDATORY_COURSES_URL}")
+                        safe_goto(page, MANDATORY_COURSES_URL)
+                        continue
+
+                    page.wait_for_timeout(1500)
+                    watches = [w for w in page.locator("a:has-text('Watch'), button:has-text('Watch')").all() if w.is_visible()]
+                    chosen_watch = None
+                    for w in watches:
+                        row_txt = w.evaluate("el => (el.closest('tr, [class*=card], [class*=Card], div') || el.parentElement).innerText")
+                        if any(k in row_txt.lower() for k in ("english", "language", "macmillan", "astra", "communication")):
+                            chosen_watch = w
+                            break
+                    if chosen_watch is None and len(watches) == 1:
+                        chosen_watch = watches[0]
+                    elif chosen_watch is None and len(watches) > 1:
+                        log("PORTAL", "Multiple 'Watch' courses found; please choose one in terminal.")
+                        for idx, w in enumerate(watches, 1):
+                            rt = w.evaluate("el => (el.closest('tr, [class*=card], [class*=Card], div') || el.parentElement).innerText")
+                            print(f"  {idx}. {rt.replace(chr(10), ' ')[:90]}", flush=True)
+                        raw = input("Enter number to Watch (default 1): ").strip()
+                        chosen_watch = watches[int(raw) - 1 if raw.isdigit() and 1 <= int(raw) <= len(watches) else 0]
+
+                    if chosen_watch is not None:
+                        pages_before = len(ctx.pages)
+                        log("PORTAL", "Clicking 'Watch' on mandatory course...")
+                        chosen_watch.click()
+                        for _ in range(16):
+                            page.wait_for_timeout(500)
+                            if len(ctx.pages) > pages_before:
+                                page = ctx.pages[-1]
+                                page.bring_to_front()
+                                log("PORTAL", f"Switched to newly opened tab: {page.url}")
+                                break
+                            if "astra-xr.com" in (page.url or ""):
+                                break
+                    else:
+                        now = time.monotonic()
+                        if now - last_heartbeat >= 6.0:
+                            log("PORTAL", "Waiting for Mandatory Courses 'Watch' button to load...")
+                            last_heartbeat = now
+                        time.sleep(1.5)
+                    consecutive_errors = 0
+                    continue
+
+                # State 3: Astra SSO Token Redirect

@@ -1,0 +1,163 @@
+                if "astra-xr.com" in cur_url and "/login?" in cur_url:
+                    log("SSO", "Completing Astra SSO token login redirect...")
+                    page.wait_for_timeout(1500)
+                    continue
+
+                # State 4: Astra Course Overview / Dashboard (before /study_area)
+                if "astra-xr.com" in cur_url and "/study_area" not in cur_url:
+                    page.wait_for_timeout(1200)
+                    status = open_first_incomplete_from_course_overview(page)
+                    if status == "complete":
+                        log("SUCCESS", "Course is 100% complete! Nothing left to solve.")
+                        break
+                    if status == "unknown":
+                        start_btn = page.locator(
+                            "button:has-text('Continue'), button:has-text('Resume'), "
+                            "button:has-text('Start Learning'), a:has-text('Continue')"
+                        ).first
+                        if start_btn.count() > 0 and start_btn.is_visible():
+                            log("STATE", "Clicking Continue/Resume into course...")
+                            start_btn.click()
+                            page.wait_for_timeout(1500)
+                        else:
+                            now = time.monotonic()
+                            if now - last_heartbeat >= 6.0:
+                                log("WAIT", f"On {cur_url}; waiting for course overview to render...")
+                                last_heartbeat = now
+                            time.sleep(1.5)
+                    consecutive_errors = 0
+                    continue
+
+                # State 5: Astra Study Area (/study_area/...)
+                if "astra-xr.com" in cur_url and "/study_area" in cur_url:
+                    body = page.locator("body").inner_text()
+                    if "100%" in body and "66 of 66 pages done" in body:
+                        log("SUCCESS", "Course is 100% complete (66 of 66 pages done)!")
+                        break
+
+                    if sidebar_synced_for_url != cur_url:
+                        jump_to_first_incomplete_in_sidebar(page)
+                        sidebar_synced_for_url = page.url
+
+                    process_study_page(page, bank, engine)
+                    if not advance_to_next_page(page):
+                        page.wait_for_timeout(1500)
+                        if not advance_to_next_page(page) and not jump_to_first_incomplete_in_sidebar(page):
+                            log("DONE", "Reached end of available modules/pages.")
+                            break
+                    consecutive_errors = 0
+                    continue
+
+                now = time.monotonic()
+                if now - last_heartbeat >= 6.0:
+                    log("WAIT", f"Current URL: {cur_url} -- waiting for redirect or sign-in...")
+                    last_heartbeat = now
+                time.sleep(1.5)
+
+            except PlaywrightError as exc:
+                msg = str(exc)
+                consecutive_errors += 1
+                if any(k in msg for k in ("Execution context was destroyed", "Target page, context or browser has been closed", "Navigation", "TargetClosedError")):
+                    log("RELOAD", f"Manual reload / navigation / closed tab detected -> respawning & re-syncing ({msg[:90]})")
+                    sidebar_synced_for_url = ""
+                    login_modal_prompted = False
+                    time.sleep(1.0)
+                    continue
+                log("RECOVER", f"Playwright error ({consecutive_errors}): {msg[:140]}")
+                if not engine.recover_from_error(page, msg):
+                    time.sleep(1.5)
+                if consecutive_errors >= 5:
+                    log("RESPAWN", f"Repeated errors; reloading {last_url}...")
+                    safe_goto(page, last_url)
+                    consecutive_errors = 0
+            except Exception as exc:
+                consecutive_errors += 1
+                log("RECOVER", f"Unexpected error ({consecutive_errors}): {exc}")
+                if not engine.recover_from_error(page, str(exc)):
+                    time.sleep(1.5)
+                if consecutive_errors >= 5:
+                    log("RESPAWN", "Reloading current page to recover...")
+                    safe_goto(page, last_url)
+                    consecutive_errors = 0
+    finally:
+        if ctx is not None and not cdp_url:
+            try:
+                input("\nFinished! Press Enter to close the browser...")
+                ctx.close()
+            except Exception:
+                pass
+
+
+def run_self_test() -> None:
+    """Verify bundled qa_bank.json and Playwright driver inside the executable."""
+    bank = load_qa_bank()
+    assert len(bank.get("quiz_mcq", {})) >= 200, "Missing MCQs in qa_bank.json"
+    assert len(bank.get("fill_in_blanks_by_prompt", {})) == 94, "Missing fill-blanks in qa_bank.json"
+    assert len(bank.get("odd_one_out", {})) == 6, "Missing odd-one-out in qa_bank.json"
+    assert len(bank.get("reorder", {})) == 6, "Missing reorder in qa_bank.json"
+    assert len(bank.get("memory_match_by_title", {})) == 10, "Missing memory_match in qa_bank.json"
+    assert len(bank.get("flashcards", {})) == 2, "Missing flashcards in qa_bank.json"
+    assert len(bank.get("read_smart_by_title", {})) == 24, "Missing read_smart in qa_bank.json"
+    assert lookup_best_match("One of the soldiers who ______ injured received the gallantry medal.", bank["quiz_mcq"]) == "was"
+    driver_exec = compute_driver_executable()
+    log("SELF_TEST", f"qa_bank.json OK | driver={driver_exec}")
+    print("SELF_TEST_PASSED", flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="TNskills Automated Assessment & Course Runner (All Modules 1-10)")
+    parser.add_argument("--gemini-key", default="", help="Optional free-tier Gemini API key (only for unseen items)")
+    parser.add_argument("--username", default="", help="Optional TN Skill Development username (CAPTCHA still manual)")
+    parser.add_argument("--password", default="", help="Optional TN Skill Development password (CAPTCHA still manual)")
+    parser.add_argument("--cdp-url", default="", help="Optional Chrome DevTools URL (e.g. http://127.0.0.1:9222 or auto)")
+    parser.add_argument("--headless", action="store_true", help="Run browser headless (not recommended)")
+    parser.add_argument("--test-voice", action="store_true", help="Test <15s TTS voice and exit")
+    parser.add_argument("--install-browser", action="store_true", help="Pre-install Playwright Chromium browser and exit")
+    parser.add_argument("--self-test", action="store_true", help="Verify bundled qa_bank.json & Playwright driver and exit")
+    args = parser.parse_args()
+
+    if args.self_test:
+        run_self_test()
+        return
+
+    if args.install_browser:
+        install_playwright_chromium()
+        log("SETUP", "Playwright Chromium installation complete.")
+        return
+
+    if args.test_voice:
+        sec = speak_under_15s("Testing device voice under fifteen seconds.")
+        log("VOICE", f"Voice test finished in {sec}s.")
+        return
+
+    bank = load_qa_bank()
+    log(
+        "INIT",
+        f"Loaded qa_bank.json ({len(bank.get('quiz_mcq', {}))} MCQs, "
+        f"{len(bank.get('text_answers', {}))} text answers, "
+        f"{len(bank.get('fill_in_blanks_by_prompt', {}))} fill-blanks, "
+        f"{len(bank.get('memory_match_by_title', {}))} match games, "
+        f"{len(bank.get('odd_one_out', {}))} odd-one-out, "
+        f"{len(bank.get('reorder', {}))} reorder, "
+        f"{len(bank.get('flashcards', {}))} flashcard sets).",
+    )
+    log("INIT", f"Live status log file: {LOG_PATH}")
+    api_key = args.gemini_key or os.environ.get("GEMINI_API_KEY", "")
+    if not api_key and sys.stdin.isatty():
+        api_key = input("Optional Gemini API key (Enter to skip -- ALL Modules 1-10 are built in): ").strip()
+    engine = FreeTierGeminiEngine(api_key=api_key)
+
+    with sync_playwright() as pw:
+        run_state_machine(
+            pw,
+            bank,
+            engine,
+            headless=args.headless,
+            username=args.username,
+            password=args.password,
+            cdp_url=args.cdp_url,
+        )
+
+
+if __name__ == "__main__":
+    main()
