@@ -1,0 +1,216 @@
+    for pdir in profile_candidates:
+        pdir.mkdir(parents=True, exist_ok=True)
+        for channel in ("chrome", "msedge", None):
+            try:
+                log("BROWSER", f"Launching {channel or 'chromium'} (profile: {pdir.name})...")
+                kwargs: dict[str, Any] = {
+                    "user_data_dir": str(pdir),
+                    "headless": headless,
+                    "ignore_https_errors": True,
+                    "args": launch_args,
+                    "permissions": ["microphone"],
+                }
+                if channel:
+                    kwargs["channel"] = channel
+                ctx = pw.chromium.launch_persistent_context(**kwargs)
+                for origin in ASTRA_ORIGINS:
+                    try:
+                        ctx.grant_permissions(["microphone"], origin=origin)
+                    except Exception:
+                        pass
+                log("BROWSER", f"Launched {channel or 'chromium'} successfully.")
+                return ctx
+            except Exception as exc:
+                log("WARN", f"Launch {channel or 'chromium'} on {pdir.name} failed: {exc}")
+                if channel is None and pdir == profile_candidates[0]:
+                    try:
+                        install_playwright_chromium()
+                        ctx = pw.chromium.launch_persistent_context(
+                            user_data_dir=str(pdir),
+                            headless=headless,
+                            ignore_https_errors=True,
+                            args=launch_args,
+                            permissions=["microphone"],
+                        )
+                        for origin in ASTRA_ORIGINS:
+                            ctx.grant_permissions(["microphone"], origin=origin)
+                        return ctx
+                    except Exception as exc2:
+                        log("WARN", f"Installed chromium retry failed: {exc2}")
+    raise RuntimeError("Unable to launch Chrome, Edge, or Playwright Chromium.")
+
+
+def safe_goto(page: Page, url: str, retries: int = 3) -> bool:
+    """Navigate robustly using wait_until='commit', waiting for interactive DOM and retrying."""
+    for attempt in range(1, retries + 1):
+        try:
+            log("NAV", f"Loading {url} (attempt {attempt}/{retries})...")
+            resp = page.goto(url, wait_until="commit", timeout=45000)
+            status = resp.status if resp else "?"
+            log("NAV", f"Connected (HTTP {status}) -> {page.url}")
+            for i in range(20):
+                try:
+                    rs = page.evaluate("() => document.readyState")
+                    txt_len = page.evaluate("() => (document.body && document.body.innerText || '').trim().length")
+                    if rs in ("interactive", "complete") and txt_len > 20:
+                        log("NAV", f"Page rendered ({rs}, {txt_len} chars): {page.title()[:60]}")
+                        return True
+                except PlaywrightError:
+                    pass
+                time.sleep(1.0)
+                if i % 5 == 4:
+                    log("NAV", f"Still rendering {page.url} ({i+1}s)...")
+            return True
+        except Exception as exc:
+            log("WARN", f"Navigation attempt {attempt} failed: {exc}")
+            time.sleep(2.0)
+    return False
+
+
+def ensure_live_session(
+    pw: Any, ctx: BrowserContext | None, page: Page | None, last_url: str, headless: bool = False, cdp_url: str = ""
+) -> tuple[BrowserContext, Page]:
+    """Guarantee a live BrowserContext and active Page; respawn automatically if closed."""
+    if ctx is not None:
+        try:
+            open_pages = [p for p in ctx.pages if not p.is_closed()]
+            if open_pages:
+                target_pages = [
+                    p for p in open_pages
+                    if p.url and ("astra-xr.com" in p.url or "skilldevelopment.tn.gov.in" in p.url)
+                ]
+                non_blank = [p for p in open_pages if p.url and not p.url.startswith("about:blank")]
+                chosen = target_pages[-1] if target_pages else (non_blank[-1] if non_blank else open_pages[-1])
+                if page is None or page.is_closed():
+                    log("RESPAWN", f"Active tab was closed; switched to open tab: {chosen.url}")
+                return ctx, chosen
+            log("RESPAWN", f"All tabs closed; opening fresh tab -> {last_url}")
+            new_p = ctx.new_page()
+            safe_goto(new_p, last_url)
+            return ctx, new_p
+        except Exception as exc:
+            log("RESPAWN", f"Browser context closed/crashed ({exc}); respawning browser...")
+            try:
+                ctx.close()
+            except Exception:
+                pass
+
+    new_ctx = launch_browser_context(pw, headless=headless, cdp_url=cdp_url)
+    open_pages = [p for p in new_ctx.pages if not p.is_closed()]
+    target_pages = [
+        p for p in open_pages
+        if p.url and ("astra-xr.com" in p.url or "skilldevelopment.tn.gov.in" in p.url)
+    ]
+    if target_pages:
+        new_page = target_pages[-1]
+        log("BROWSER", f"Attached to existing TNskills tab: {new_page.url}")
+    elif cdp_url:
+        new_page = new_ctx.new_page()
+        safe_goto(new_page, last_url)
+    else:
+        new_page = open_pages[0] if open_pages else new_ctx.new_page()
+        safe_goto(new_page, last_url)
+    return new_ctx, new_page
+
+
+def perform_drag(page: Page, src: Locator, dst: Locator) -> bool:
+    """Drag src element onto dst using smooth pointer steps (supports dnd-kit & hello-pangea/dnd)."""
+    try:
+        src.scroll_into_view_if_needed()
+        dst.scroll_into_view_if_needed()
+        page.wait_for_timeout(120)
+        sb = src.bounding_box()
+        db = dst.bounding_box()
+        if not sb or not db:
+            return False
+        sx, sy = sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2
+        dx, dy = db["x"] + db["width"] / 2, db["y"] + db["height"] / 2
+        page.mouse.move(sx, sy)
+        page.wait_for_timeout(80)
+        page.mouse.down()
+        page.wait_for_timeout(120)
+        page.mouse.move(dx, dy, steps=18)
+        page.wait_for_timeout(150)
+        page.mouse.up()
+        page.wait_for_timeout(250)
+        return True
+    except Exception:
+        return False
+
+
+def open_first_incomplete_from_course_overview(page: Page) -> str:
+    """On the Course Overview page, click the first submodule without clean 'Done'."""
+    body_txt = page.locator("body").inner_text()
+    if "English Language Training" not in body_txt and "SUBMODULES" not in body_txt:
+        return "unknown"
+
+    log("STATE", "On Course Overview page; scanning submodules for first incomplete item...")
+    result = page.evaluate("""() => {
+        const rows = Array.from(document.querySelectorAll('a[href*="/study_area/"]'));
+        if (rows.length === 0) return { status: 'unknown' };
+        for (const el of rows) {
+            const txt = (el.innerText || '').replace(/\\s+/g, ' ').trim();
+            if (!txt.includes('Done') || txt.includes('Partial Completion') || txt.includes('Activities Incomplete')) {
+                el.scrollIntoView({ behavior: 'instant', block: 'center' });
+                el.click();
+                return { status: 'opened', label: txt };
+            }
+        }
+        return { status: 'complete', count: rows.length };
+    }""")
+    if result.get("status") == "opened":
+        log("ACTION", f"Opening incomplete submodule: {result.get('label')}")
+        page.wait_for_timeout(2000)
+        return "opened"
+    if result.get("status") == "complete":
+        log("SUCCESS", f"All {result.get('count')} submodules on Course Overview are already marked Done!")
+        return "complete"
+
+    for btn in page.locator("button:has-text('LEARN'), a:has-text('LEARN')").all():
+        if not btn.is_visible():
+            continue
+        card_txt = btn.evaluate("b => (b.closest('[class*=MuiCard], [class*=MuiPaper]') || b.parentElement.parentElement).innerText")
+        if "Done" not in card_txt or "Partial Completion" in card_txt or "0%" in card_txt:
+            btn.click()
+            page.wait_for_timeout(2000)
+            return "opened"
+    return "unknown"
+
+
+def handle_common_modals(page: Page) -> bool:
+    """Submit confidence rating modals and close completion / XP celebration dialogs."""
+    dialog = page.locator("[role='dialog']").first
+    if dialog.count() == 0 or not dialog.is_visible():
+        return False
+
+    txt = dialog.inner_text()
+    if "How confident" in txt or "Rate your confidence" in txt or "VERY HIGH" in txt:
+        log("MODAL", "Submitting confidence rating: 5 VERY HIGH")
+        btn = dialog.locator("button:has-text('VERY HIGH'), button:has-text('5')").first
+        if btn.count() > 0:
+            btn.click()
+            page.wait_for_timeout(400)
+        sub = dialog.locator("button:has-text('SUBMIT'), button:has-text('Submit')").first
+        if sub.count() > 0 and sub.is_enabled():
+            sub.click()
+            page.wait_for_timeout(900)
+        return True
+    if "LESSON COMPLETE" in txt or "XP" in txt:
+        log("MODAL", "Closing LESSON COMPLETE / XP dialog")
+        close_btn = dialog.locator("button:has-text('Bring it on'), button:has-text('Keep going'), button:has-text('Yay'), button:has-text('CLOSE'), button:has-text('CONTINUE'), button:has-text('OK')").first
+        if close_btn.count() > 0:
+            close_btn.click()
+            page.wait_for_timeout(600)
+        return True
+    return False
+
+
+def solve_quiz(page: Page, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Solve an Assessment / Quiz page (MCQ, one-word, listening audio_qa, speaking verbal_assessment)."""
+    log("QUIZ", "Solving Assessment / Quiz...")
+    mcqs: dict[str, str] = bank.get("quiz_mcq", {})
+    text_ans: dict[str, str] = bank.get("text_answers", {})
+    speaking_ans: dict[str, str] = bank.get("speaking_answers_under_15s", {})
+
+    for _ in range(45):
+        handle_common_modals(page)

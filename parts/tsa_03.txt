@@ -1,0 +1,197 @@
+        body_text = page.locator("body").inner_text()
+        if "Quiz Complete!" in body_text or "YOUR SCORE" in body_text:
+            log("QUIZ", "Quiz complete!")
+            return
+
+        q_text = ""
+        for h in page.locator("h6, h5, p").all():
+            if h.is_visible():
+                ht = h.inner_text().strip()
+                if ht.startswith("Question "):
+                    q_text = ht
+                    break
+
+        rec_btn = page.locator("button:has-text('START RECORDING')").first
+        if rec_btn.count() > 0 and rec_btn.is_visible():
+            script = lookup_best_match(q_text, speaking_ans, threshold=0.55) or engine.answer_text(q_text, max_words=24)
+            log("SPEAK", f"Recording <15s voice for: {q_text[:65]}")
+            rec_btn.click()
+            page.wait_for_timeout(600)
+            dur = speak_under_15s(str(script))
+            log("SPEAK", f"Playback finished in {dur}s (<15s); stopping and submitting...")
+            stop_btn = page.locator("button:has-text('STOP RECORDING'), button:has-text('Stop')").first
+            if stop_btn.count() > 0 and stop_btn.is_visible():
+                stop_btn.click()
+                page.wait_for_timeout(600)
+            sub_rec = page.locator("button:has-text('SUBMIT RECORDING')").first
+            if sub_rec.count() > 0 and sub_rec.is_visible():
+                sub_rec.click()
+                for _w in range(30):
+                    page.wait_for_timeout(500)
+                    nxt = page.locator("button:has-text('NEXT')").first
+                    if nxt.count() > 0 and nxt.is_enabled():
+                        break
+        else:
+            visible_inputs = [el for el in page.locator("textarea, input[type='text']").all() if el.is_visible()]
+            visible_radios = [el for el in page.locator("input[type='radio']").all() if el.is_visible()]
+
+            if visible_inputs:
+                audio_el = page.locator("audio").first
+                audio_src = audio_el.get_attribute("src") if audio_el.count() > 0 else None
+                ans = lookup_best_match(q_text, text_ans, threshold=0.60) or engine.answer_text(q_text, audio_url=audio_src)
+                log("QUIZ_TEXT", f"{q_text[:55]} -> {str(ans)[:45]}")
+                visible_inputs[0].fill(str(ans))
+                sub_ans = page.locator("button:has-text('SUBMIT ANSWER'), button:has-text('Submit Answer')").first
+                if sub_ans.count() > 0 and sub_ans.is_enabled():
+                    sub_ans.click()
+                    page.wait_for_timeout(1200)
+            elif visible_radios:
+                opt_labels = [
+                    (r, r.evaluate("el => (el.closest('label') || el.parentElement).innerText.trim()"))
+                    for r in visible_radios
+                ]
+                options = [lbl for _, lbl in opt_labels]
+                ans = lookup_best_match(q_text, mcqs, threshold=0.60)
+                chosen_radio = None
+                if ans:
+                    norm_ans = normalize_text(str(ans))
+                    for r, lbl in opt_labels:
+                        if normalize_text(lbl) == norm_ans or norm_ans in normalize_text(lbl):
+                            chosen_radio = r
+                            break
+                if chosen_radio is None:
+                    picked = engine.choose_mcq(q_text, options)
+                    for r, lbl in opt_labels:
+                        if normalize_text(lbl) == normalize_text(picked):
+                            chosen_radio = r
+                            break
+                if chosen_radio is not None:
+                    log("QUIZ_MCQ", f"{q_text[:55]} -> selected option")
+                    chosen_radio.click()
+                    page.wait_for_timeout(250)
+
+        submit_quiz_btn = page.locator("button").filter(has_text=re.compile(r"^SUBMIT$")).first
+        if submit_quiz_btn.count() > 0 and submit_quiz_btn.is_visible() and submit_quiz_btn.is_enabled():
+            log("QUIZ", "Submitting Quiz...")
+            submit_quiz_btn.click()
+            for _w in range(20):
+                page.wait_for_timeout(500)
+                btxt = page.locator("body").inner_text()
+                if "Quiz Complete!" in btxt or "YOUR SCORE" in btxt:
+                    log("QUIZ", "Quiz complete!")
+                    return
+            return
+
+        next_q_btn = page.locator("button").filter(has_text=re.compile(r"^NEXT$")).first
+        if next_q_btn.count() > 0 and next_q_btn.is_visible() and next_q_btn.is_enabled():
+            next_q_btn.click()
+            page.wait_for_timeout(450)
+        else:
+            time.sleep(0.8)
+
+
+def solve_dls(page: Page, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Complete a Dynamic Learning Simulation (DLS) page across all 16 scenarios."""
+    log("DLS", "Running Dynamic Learning Simulation...")
+    choices = [normalize_text(c) for c in bank.get("dls_choices", [])]
+    skip_btns = {"BACK", "PREVIOUS", "NEXT", "NEXT SUBMODULE", "PREVIOUS MODULE", "NEXT MODULE", "ENGLISH", "COLLAPSE SIDEBAR"}
+
+    for _ in range(20):
+        handle_common_modals(page)
+        txt = page.locator("body").inner_text()
+        if "\nCompleted\n" in txt or "Ending:" in txt:
+            end_btn = page.locator("button:has-text('End the scenario')").first
+            if end_btn.count() > 0 and end_btn.is_visible():
+                end_btn.click()
+                page.wait_for_timeout(500)
+            break
+        btns = [
+            b for b in page.locator("main button, [class*='MuiContainer'] button").all()
+            if b.is_visible() and b.is_enabled()
+        ]
+        candidate_btns = [
+            b for b in btns
+            if b.inner_text().strip().upper() not in skip_btns
+            and not re.fullmatch(r"(1|2|DLS|Q|\d+)", b.inner_text().strip(), re.I)
+        ]
+        if not candidate_btns:
+            break
+
+        chosen = None
+        for b in candidate_btns:
+            bt = normalize_text(b.inner_text())
+            if "end the scenario" in bt or "summarize" in bt:
+                chosen = b
+                break
+        if chosen is None:
+            for b in candidate_btns:
+                bt = normalize_text(b.inner_text())
+                if any(c == bt or (len(c) > 6 and (c in bt or bt in c)) for c in choices):
+                    chosen = b
+                    break
+        if chosen is None:
+            opts = [b.inner_text().strip() for b in candidate_btns]
+            picked = engine.choose_mcq("Dynamic Learning Simulation step", opts) if engine._client else opts[0]
+            for b in candidate_btns:
+                if normalize_text(b.inner_text()) == normalize_text(picked):
+                    chosen = b
+                    break
+        if chosen is None:
+            chosen = candidate_btns[0]
+        log("DLS", f"Clicking: {chosen.inner_text().strip()[:65]}")
+        chosen.click()
+        page.wait_for_timeout(700)
+
+    for _ in range(10):
+        if "\nCompleted\n" in page.locator("body").inner_text():
+            break
+        page.wait_for_timeout(400)
+    handle_common_modals(page)
+
+
+def solve_drag_match_dialog(page: Page, dialog: Locator, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> bool:
+    """Solve two-column drag-to-match (@hello-pangea/dnd or @dnd-kit) dialogs autonomously."""
+    by_title: dict[str, list[list[str]]] = bank.get("memory_match_by_title", {})
+    game_pairs = lookup_best_match(title, by_title, threshold=0.65)
+    pairs_bank = game_pairs if game_pairs else bank.get("memory_match_pairs", [])
+
+    pair_map: dict[str, str] = {}
+    for a, b in pairs_bank:
+        pair_map[normalize_text(a)] = normalize_text(b)
+        pair_map[normalize_text(b)] = normalize_text(a)
+
+    # Inject compact layout CSS so all items stay visible inside viewport without scrolling
+    page.evaluate("""() => {
+        if (!document.getElementById('tnskills-fit-match')) {
+            const st = document.createElement('style');
+            st.id = 'tnskills-fit-match';
+            st.textContent = '[role="dialog"] { max-height: 98vh !important; } [role="dialog"] * { padding-top: 1px !important; padding-bottom: 1px !important; margin-top: 0px !important; margin-bottom: 0px !important; font-size: 10px !important; line-height: 1.15 !important; }';
+            document.head.appendChild(st);
+        }
+    }""")
+    page.wait_for_timeout(150)
+
+    try:
+        rfd_draggables = dialog.locator("[data-rfd-droppable-id='right-column'] [data-rfd-draggable-id]")
+        rfd_targets = dialog.locator("[data-rfd-droppable-id^='left-']:not([data-rfd-droppable-id='left-column'])")
+        if rfd_draggables.count() > 0 and rfd_targets.count() > 0:
+            right_texts = [rfd_draggables.nth(i).inner_text().strip() for i in range(rfd_draggables.count())]
+            left_texts = [rfd_targets.nth(i).inner_text().strip() for i in range(rfd_targets.count())]
+            matched_pairs: list[tuple[str, str]] = []
+            rem_left, rem_right = [], list(right_texts)
+            for lt in left_texts:
+                expected = pair_map.get(normalize_text(lt))
+                hit = next((rt for rt in rem_right if expected and (expected == normalize_text(rt) or expected in normalize_text(rt) or normalize_text(rt) in expected)), None)
+                if hit:
+                    matched_pairs.append((lt, hit))
+                    rem_right.remove(hit)
+                else:
+                    rem_left.append(lt)
+            if rem_left and rem_right:
+                matched_pairs.extend(engine.match_pairs(title, rem_left, rem_right))
+            for l_txt, r_txt in matched_pairs:
+                src = dialog.locator(f"[data-rfd-draggable-id]:has-text({json.dumps(r_txt[:30])})").first
+                dst = dialog.locator(f"[data-rfd-droppable-id^='left-']:has-text({json.dumps(l_txt[:30])})").first
+                if src.count() > 0 and dst.count() > 0:
+                    perform_drag(page, src, dst)
+            return True
