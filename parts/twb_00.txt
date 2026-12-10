@@ -1,0 +1,139 @@
+import json
+import re
+import sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+import tnskills_auto as ta
+
+bank = ta.load_qa_bank()
+
+# 1. Verify all bank sections
+assert len(bank["quiz_mcq"]) >= 240
+assert len(bank["text_answers"]) >= 140
+assert len(bank["fill_in_blanks_by_prompt"]) == 94
+assert len(bank["odd_one_out"]) == 6
+assert len(bank["reorder"]) == 6
+assert len(bank["memory_match_by_title"]) == 10
+assert len(bank["flashcards"]) == 2
+assert len(bank["read_smart_by_title"]) == 24
+assert len(bank["dls_choices"]) >= 60
+assert len(bank["speaking_answers_under_15s"]) == 6
+assert ta.lookup_best_match("One of the soldiers who ______ injured received the gallantry medal.", bank["quiz_mcq"]) == "was"
+print("BANK ASSERTIONS PASSED")
+
+# 2. Run headless Chromium DOM tests on Windows
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(headless=True)
+    ctx = browser.new_context()
+    tp = ctx.new_page()
+
+    # Fill in the blanks multi-blank + FINISH
+    tp.set_content("""
+    <html><body>
+      <div role="dialog">
+        <h4>Fill in the Blanks</h4>
+        <p id="status">Prompt 1 of 2</p>
+        <p id="prompt">I ______ ______ ______ meet the client tomorrow morning; it\u2019s already scheduled.</p>
+        <input id="b1" type="text" /><input id="b2" type="text" /><input id="b3" type="text" />
+        <button id="sub" onclick="submitPrompt()">SUBMIT</button>
+        <button id="fin" onclick="finishAct()">FINISH</button>
+        <button>CLOSE</button>
+      </div>
+      <script>
+        window._subCount = 0; window._ans1 = []; window._ans2 = [];
+        function submitPrompt() {
+          window._subCount++;
+          if (window._subCount === 1) {
+            window._ans1 = [b1.value, b2.value, b3.value];
+            document.getElementById('status').innerText = 'Prompt 2 of 2';
+            document.getElementById('prompt').innerText = 'You ________ park your car in front of a fire hydrant.';
+            b1.value = ''; b2.style.display = 'none'; b3.style.display = 'none';
+          } else {
+            window._ans2 = [b1.value];
+          }
+        }
+        function finishAct() {
+          document.querySelector('[role="dialog"]').innerHTML = '<p>Activity Complete!</p><button>CLOSE</button>';
+        }
+      </script>
+    </body></html>
+    """)
+    engine = ta.FreeTierGeminiEngine()
+    ta.solve_practice_modal(tp, "Going to vs Will", bank, engine)
+    res_fb = tp.evaluate("() => ({ subCount: window._subCount, ans1: window._ans1, ans2: window._ans2 })")
+    assert res_fb["subCount"] == 2 and res_fb["ans1"] == ["am", "going", "to"] and res_fb["ans2"] == ["mustn't"], res_fb
+
+    # Odd one out
+    tp.set_content("""
+    <html><body>
+      <div role="dialog">
+        <h4>Pick the Incorrect Tense</h4>
+        <div role="button" onclick="this.dataset.removed='1'">I live in Mumbai.</div>
+        <div role="button" onclick="this.dataset.removed='1'">She is studying French every Monday.</div>
+        <div role="button" onclick="this.dataset.removed='1'">He reads a book right now.</div>
+        <button onclick="window._submitted = true">SUBMIT ANSWER</button>
+      </div>
+    </body></html>
+    """)
+    ta.solve_odd_one_out_dialog(tp, tp.locator("[role='dialog']").first, "Pick the Incorrect Tense", bank, engine)
+    res_odd = tp.evaluate("() => ({ submitted: window._submitted, removed: Array.from(document.querySelectorAll('[data-removed=\"1\"]')).map(e => e.innerText) })")
+    assert res_odd["submitted"] is True and set(res_odd["removed"]) == {"She is studying French every Monday.", "He reads a book right now."}, res_odd
+
+    # Reorder HTML5 DragEvent
+    tp.set_content("""
+    <html><body>
+      <div role="dialog">
+        <h4>Sequencing Race</h4>
+        <ul id="list">
+          <li draggable="true">2. I grew up in my hometown, surrounded by a close-knit community.</li>
+          <li draggable="true">1. I was born in Coimbatore.</li>
+          <li draggable="true">3. After high school, I moved to Chennai to join a university.</li>
+        </ul>
+        <button onclick="window._orderSubmitted = Array.from(document.querySelectorAll('li')).map(x => x.innerText)">SUBMIT ORDER</button>
+      </div>
+      <script>
+        let dragged = null;
+        document.querySelectorAll('li').forEach(li => {
+          li.addEventListener('dragstart', () => { dragged = li; });
+          li.addEventListener('drop', () => { if (dragged && dragged !== li) li.parentElement.insertBefore(dragged, li); });
+        });
+      </script>
+    </body></html>
+    """)
+    ta.solve_reorder_dialog(tp, tp.locator("[role='dialog']").first, "Sequencing Race", bank, engine)
+    res_ord = tp.evaluate("() => window._orderSubmitted")
+    assert res_ord[0].startswith("1. I was born in Coimbatore"), res_ord
+
+    # Quiz MCQ + one_word
+    tp.set_content("""
+    <html><body>
+      <h6 id="qh">Question 8: One of the soldiers who ______ injured received the gallantry medal.</h6>
+      <div id="opts">
+        <label><input type="radio" name="q" value="was" /> was</label>
+        <label><input type="radio" name="q" value="are" /> are</label>
+        <label><input type="radio" name="q" value="were" /> were</label>
+      </div>
+      <button id="nxt" onclick="nextQ()">NEXT</button>
+      <button id="sub" style="display:none" onclick="window._quizDone = true">SUBMIT</button>
+      <script>
+        window._picked = []; window._step = 1;
+        function nextQ() {
+          if (window._step === 1) {
+            const c = document.querySelector('input[type=radio]:checked');
+            window._picked.push(c ? c.value : null);
+            window._step = 2;
+            qh.innerText = 'Question 15: Fill in the blanks with the correct degree of comparison. A leopard is the ______ (swift) animal in a jungle.';
+            opts.innerHTML = '<input id="ow" type="text" /><button onclick="window._ow = ow.value">SUBMIT ANSWER</button>';
+            nxt.style.display = 'none'; sub.style.display = 'inline-block';
+          }
+        }
+      </script>
+    </body></html>
+    """)
+    ta.solve_quiz(tp, bank, engine)
+    res_q = tp.evaluate("() => ({ picked: window._picked, ow: window._ow, done: window._quizDone })")
+    assert res_q["picked"] == ["was"] and res_q["ow"] == "swiftest" and res_q["done"] is True, res_q
+
+    browser.close()
+print("WINDOWS PLAYWRIGHT DOM TESTS PASSED")
