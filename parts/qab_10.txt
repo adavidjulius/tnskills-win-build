@@ -1,0 +1,283 @@
+      "City council approves new bike lanes to reduce traffic congestion starting next month.",
+      "Mayor Anita Desai attended the announcement and highlighted the city\u2019s commitment to sustainable transport.",
+      "Public consultation was conducted over six weeks to gather residents\u2019 feedback.",
+      "Residents expressed concerns about parking availability during public consultations.",
+      "The initiative is part of the city\u2019s broader Green Mobility Plan.",
+      "Construction will begin in early November, beginning with the downtown area.",
+      "Dedicated lanes will span 15 kilometers across the main city roads.",
+      "Officials say the project will improve road safety and encourage eco-friendly commuting.",
+      "Local businesses are hopeful that increased cycling will bring more foot traffic.",
+      "Cycling advocacy groups have welcomed the council\u2019s decision."
+    ],
+    "Order the Cover Letter": [
+      "Dear Mr./Ms. [Hiring Manager\u2019s Last Name],",
+      "I am writing to express my interest in the Junior Engineer position at XYZ Engineering Pvt. Ltd.",
+      "I recently completed my Bachelor of Technology in Mechanical Engineering from SRM College of Engineering, Chennai.",
+      "During my internship at ABC Manufacturing, I assisted in designing and testing components, contributing to a 10% improvement in production efficiency.",
+      "I have hands-on experience with CAD software, MATLAB, and SolidWorks, which I believe aligns with the requirements of this role.",
+      "In addition, I collaborated with a team of 5 students on a robotics project that won second place in a national competition.",
+      "I am particularly excited about XYZ Engineering\u2019s innovative approach to sustainable manufacturing solutions.",
+      "I am confident that my technical skills, problem-solving ability, and teamwork experience make me a strong candidate for this internship.",
+      "I would welcome the opportunity to discuss how my skills and experiences can contribute to your team.",
+      "Thank you for considering my application, and I look forward to the possibility of contributing to XYZ Engineering Pvt. Ltd."
+    ],
+    "Politeness Ladder": [
+      "\"Give me the report.\"",
+      "\"I need the report now.\"",
+      "\"Send me the report when you can.\"",
+      "\"Please send the report.\"",
+      "\"Could you send me the report once you complete it?\"",
+      "\"Could you be kindly share the report at your earliest convenience?\""
+    ],
+    "Create the Timeline": [
+      "The marketing team will definitely finalize the social media strategy.",
+      "The company will definitely launch the new mobile app.",
+      "The HR team will certainly organize the annual training session.",
+      "The IT department will probably fix the server issues.",
+      "The finance department will probably approve the new budget proposal.",
+      "The supplier will possibly deliver raw materials late this month.",
+      "The office will possibly implement flexible working hours.",
+      "The CEO will maybe announce the expansion plan for next year."
+    ],
+    "Scenario-Based Story Builder": [
+      "First, magma was formed deep within the Earth due to intense heat and pressure.",
+      "Then, cracks in the Earth\u2019s crust were created by the movement of tectonic plates.",
+      "Next, the magma was forced upward through the volcanic vent.",
+      "After that, lava, ash, and gases were expelled onto the surface.",
+      "Subsequently, nearby villages were covered by volcanic ash and lava flows.",
+      "Finally, the surrounding forests and fields were destroyed, and air travel was disrupted."
+    ]
+  },
+  "memory_match_by_title": {
+    "Skills Verb Match": [
+      [
+        "Managed a team of five students to complete a robotics project",
+        "Led"
+      ],
+      [
+        "Handled customer complaints and resolved issues during part-time caf\u00e9 work",
+        "Effectively collaborated"
+      ],
+      [
+        "Volunteered at a library helping visitors locate books and answer queries",
+        "Applied interpersonal skills"
+      ],
+      [
+        "Developed a mobile app for college event registrations",
+        "Leveraged skills to"
+      ],
+      [
+        "Coordinated a charity fundraising event with a group of peers",
+        "Demonstrated adaptability"
+      ]
+    ],
+    "Feedback Matching Game": [
+      [
+        "Situation: A colleague frequently dominates team discussions and doesn't allow others to contribute.",
+        "\"In our recent meetings, I noticed you often speak over others and don\u2019t give them a chance to share their ideas.\""
+      ],
+      [
+        "Situation: A team member missed an important deadline for a client presentation.",
+        "\"I noticed that the presentation wasn\u2019t submitted by the deadline, which delayed the client\u2019s review and the next phase of the project.\""
+      ],
+      [
+        "Situation: A colleague\u2019s work on a shared document contained several errors and typos.",
+        "\"I saw several typos in the report you submitted. This made it difficult for me to review and slowed down the finalizing process.\""
+      ],
+      [
+        "Situation: A colleague interrupts others during team meetings and doesn't wait for people to finish their thoughts.",
+        "\"I\u2019ve noticed in recent meetings that you often jump in before others have finished sharing their ideas. It makes it hard to have a smooth conversation.\""
+      ],
+      [
+        "Situation: A colleague\u2019s report is consistently submitted late, which is impacting the overall timeline for the team\u2019s projects.",
+        "\"I\u2019ve noticed the reports have been coming in later than expected. This impacts our ability to move forward with the project on time. How can we adjust to meet deadlines?\""
+      ]
+    ],
+    "Future Time Clause Matching": [
+      [
+        "I will call you \u2026",
+        "as soon as I finish the presentation."
+      ],
+      [
+        "We can start the meeting \u2026",
+        "when all the team members arrive."
+      ],
+      [
+        "Please don\u2019t submit the report \u2026",
+        "before the manager reviews it."
+      ],
+      [
+        "The team will begin the project \u2026",
+        "once the client approves the design."
+      ],
+      [
+        "I will inform everyone \u2026",
+        "when the new guidelines are released."
+      ]
+    ],
+    "Match the Conditional Consequences": [
+      [
+        "If you submit the report on time,",
+        "you will impress your manager."
+      ],
+      [
+        "If it rains tomorrow,",
+        "the outdoor event will be postponed."
+      ],
+      [
+        "If the company increases salaries,",
+        "employee satisfaction will improve."
+      ],
+      [
+        "If you don\u2019t back up your files,",
+        "you will lose important data."
+      ],
+      [
+        "If the client approves the design,",
+        "we will start production immediately."
+      ],
+      [
+        "If you practice your presentation regularly,",
+        "you will speak more confidently."
+      ]
+    ],
+    "Match the Technique": [
+      [
+        "\u201cHurry! Only 3 left in stock!\u201d",
+        "Scarcity"
+      ],
+      [
+        "\u201cFeel the joy of sharing moments with your loved ones.\u201d",
+        "Emotional Appeal"
+      ],
+      [
+        "\u201cJoin millions who trust our product every day.\u201d",
+        "Bandwagon"
+      ],
+      [
+        "\u201c9 out of 10 doctors recommend this toothpaste.\u201d",
+        "Authority / Expert Endorsement"
+      ],
+      [
+        "\u201cSale ends tonight\u2014don\u2019t miss out!\u201d",
+        "Urgency / Limited-Time Offer"
+      ],
+      [
+        "\u201cBe part of our exclusive VIP club.\u201d",
+        "Exclusivity / Status Appeal"
+      ]
+    ],
+    "Vocabulary Match Game": [
+      [
+        "Go",
+        "for a hike"
+      ],
+      [
+        "Interested",
+        "in photography"
+      ],
+      [
+        "Good",
+        "at playing chess"
+      ],
+      [
+        "Enjoy",
+        "listening to podcasts"
+      ],
+      [
+        "Fond",
+        "of gardening"
+      ],
+      [
+        "Love",
+        "painting landscapes"
+      ]
+    ],
+    "Match Hypothesis with Outcome": [
+      [
+        "\u201cIf I didn\u2019t procrastinate so much\u2026\u201d",
+        "\u201c\u2026I would finish my projects ahead of deadline.\u201d"
+      ],
+      [
+        "\u201cIf I had more flexibility at work\u2026\u201d",
+        "\u201c\u2026I could spend more time on hobbies.\u201d"
+      ],
+      [
+        "\u201cIf I managed my stress better\u2026\u201d",
+        "\u201c\u2026I would feel less overwhelmed.\u201d"
+      ],
+      [
+        "\u201cIf I exercised regularly\u2026\u201d",
+        "\u201c\u2026I would feel healthier and more energetic.\u201d"
+      ],
+      [
+        "\u201cIf I spent less time on social media\u2026\u201d",
+        "\u201c\u2026I could focus on important tasks more effectively.\u201d"
+      ],
+      [
+        "\u201cIf I planned my week in advance\u2026\u201d",
+        "\u201c\u2026I would have more time for personal growth.\u201d"
+      ]
+    ],
+    "Match Natural Forces and Features with Their Definitions": [
+      [
+        "Sudden shaking of the ground caused by movement of tectonic plates.",
+        "Earthquake"
+      ],
+      [
+        "Opening in the Earth\u2019s crust that allows molten rock, ash, and gases to escape.",
+        "Volcano"
+      ],
+      [
+        "Large, flat, and fertile areas of land ideal for farming and settlements.",
+        "Plains"
+      ],
+      [
+        "Areas densely covered with trees and vegetation that support wildlife and biodiversity.",
+        "Forests"
+      ],
+      [
+        "Overflow of water onto land that is normally dry, often after heavy rain or storms.",
+        "Flood"
+      ],
+      [
+        "The regular rise and fall of sea levels caused by the gravitational pull of the Moon and Sun.",
+        "Tides"
+      ]
+    ],
+    "Cause and Effect Matching": [
+      [
+        "Underwater earthquake occurs",
+        "Coastal areas are devastated"
+      ],
+      [
+        "Heavy rainfall falls for days",
+        "Riverbanks overflow"
+      ],
+      [
+        "Volcanic eruption releases ash and lava",
+        "Villages are buried"
+      ],
+      [
+        "Strong winds blow over the forest",
+        "Trees are uprooted"
+      ],
+      [
+        "Glacial melting accelerates",
+        "Sea levels are raised"
+      ],
+      [
+        "Tsunami waves hit the coast",
+        "Buildings are destroyed"
+      ]
+    ],
+    "Match the Following: Discourse Markers": [
+      [
+        "________ I completely support increasing bike lanes in the city.",
+        "Absolutely!"
+      ],
+      [
+        "I see your point, but _______ raising the speed limit may cause accidents.",
+        "I don\u2019t entirely agree"
+      ],
+      [
