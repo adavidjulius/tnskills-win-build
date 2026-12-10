@@ -1,0 +1,66 @@
+    "Audience Switch Challenge": [
+      "Good morning, I am Ananya Sharma, a 2022 Computer Science graduate from Pune University with strong skills in web development, Python programming, and data visualization. During my three-month internship at a local tech startup, I helped build a web application for small businesses. I am now eager to contribute to innovative software projects with your team.",
+      "Hi! I'm Ananya, originally from Pune. I studied Computer Science and love building web apps, and outside of work I'm really into photography, hiking, and reading mystery novels. What do you enjoy doing in your free time?"
+    ],
+    "Spot the Mistake": [
+      "In the recruiter introduction, watching movies, hanging out with friends, and baking a cake for a neighbour's birthday are irrelevant. In the photography club introduction, details about a web development internship, Python projects, and wanting to learn more coding languages are irrelevant.",
+      "For the recruiter, remove personal hobbies/baking and add relevant programming skills, internships, and software projects. For the photography club friend, remove detailed coding/internship details and add specific photography interests, favorite subjects to shoot, or camera experience.",
+      "No, the tones are mismatched: the recruiter introduction is too casual and unfocused, whereas the photography club introduction is overly formal and sounds like a job interview.",
+      "For the recruiter, use confident, professional phrasing focused on qualifications and career value. For the club friend, use a warm, conversational, enthusiastic tone and ask an open-ended question about their photography interests.",
+      "No, neither introduction has a strong hook. Adding a compelling opening\u2014such as a notable software project for the recruiter or an exciting recent photo shoot for the club friend\u2014would immediately engage the listener."
+    ],
+    "Story Structure Practice": [
+      "During our annual college tech fest, student registration dropped by 30% two weeks before the event due to a confusing manual signup process and low campus visibility.",
+      "I redesigned the registration workflow into a mobile-friendly online form, coordinated a team of six volunteers, and launched targeted social media and classroom announcements.",
+      "As a result, registrations increased by 45% within ten days, reaching 520 total participants and generating 20% higher attendance than the previous year."
+    ],
+    "Action Verb Upgrade": [
+      "I compiled and analyzed data to produce the quarterly report.",
+      "I coordinated and scheduled weekly meetings across departments.",
+      "Our team streamlined workflows and reduced operational costs by 15%.",
+      "I delivered a clear presentation showcasing our project results.",
+      "I monitored and tracked project milestones to ensure on-time delivery.",
+      "We designed and facilitated monthly team-building initiatives."
+    ],
+    "Transform the Story": [
+      "The client report contained numerous data and formatting errors that risked delaying approval. I systematically audited every section, reconciled the figures, and standardized the presentation. As a result, the report was approved immediately and our manager praised its accuracy and clarity.",
+      "Our newly onboarded intern was overwhelmed by unclear project expectations and falling behind schedule. I mentored him through a structured walkthrough of daily workflows and created a quick-reference checklist. Consequently, he delivered all assigned tasks on time and gained confidence in his role.",
+      "Our weekly team meetings frequently ran over schedule without clear outcomes. I proposed and implemented a structured, time-boxed agenda circulated in advance. As a result, meeting durations dropped by 35% while team alignment and action-item completion improved.",
+      "Our customer service team struggled with slow response times on recurring inquiries. I designed and introduced a library of customizable response templates for common issues. This streamlined support operations, significantly reduced average reply times, and improved customer satisfaction.",
+      "Our class project lacked clear ownership and was falling behind key milestones. I proposed dividing deliverables by individual strengths and established weekly check-ins. As a result, every member completed their component ahead of the deadline and the team earned top marks."
+    ],
+    "Rewrite as a Feature Story": [
+      "For years, commuters walking along Main Street have squinted against the afternoon sun, longing for a touch of shade. This year, that wish is taking root as the city launches an ambitious plan to plant 5,000 trees\u2014transforming concrete sidewalks into living green corridors for generations of neighborhood families.",
+      "Behind the doors of the local hospital's newly opened emergency wing, nurses and doctors move with quiet urgency as patient visits rise by 20 percent. For residents like Maria, who brought her father in late last night, the expanded facility means faster reassurance and lifesaving care closer to home.",
+      "Late into Friday night, the hum of soldering irons filled the high school workshop as six teenagers fine-tuned their custom robot. By Saturday afternoon, their months of determination paid off in cheers and tears when the team claimed first place at the national robotics competition.",
+      "For decades, the historic downtown market has been the beating heart of local vendors and morning shoppers alike. Next month, backed by a \u20b92 million city council renovation budget, the beloved landmark will begin a new chapter\u2014preserving its heritage charm while welcoming a fresh generation of visitors."
+    ],
+    "Is This Goal SMART?": [
+      "Not SMART. It lacks measurable milestones and a deadline. SMART rewrite: Complete a full-stack web development bootcamp, build 3 portfolio projects, and secure a junior software developer role within 12 months.",
+      "Yes, Goal 2 is SMART. It is specific (Python certification), measurable (score at least 80%), achievable, relevant, and time-bound (within 3 months).",
+      "Not SMART. 'Soon' is vague and unmeasurable. SMART rewrite: Update my resume, apply to 15 entry-level marketing positions, and secure a marketing job within 3 months.",
+      "Yes, Goal 4 is SMART. It is specific (internships in automotive companies), measurable (5 applications), achievable, relevant, and time-bound (by the end of next month).",
+      "Not SMART. It is too broad and has no metric or deadline. SMART rewrite: Practice speaking English for 20 minutes daily and deliver 4 structured presentations to peers over the next 2 months.",
+      "Not SMART. 'Best employee' is subjective and has no timeframe. SMART rewrite: Exceed quarterly KPIs by 10% and complete two leadership training modules over the next 6 months.",
+      "Not SMART (or weakly time-bound\u20143 years is overly long for Excel and SQL). SMART rewrite: Complete intermediate Excel and SQL courses with hands-on projects within 4 months to qualify for a Junior Data Analyst role.",
+      "Yes, Goal 8 is SMART. It is specific (digital marketing workshop), measurable (attend 1 workshop), achievable, relevant, and time-bound (by the 15th of next month)."
+    ],
+    "Decode the Job Ad": [
+      "What it really means: An entry-level internship creating marketing content and tracking engagement metrics. Skills/Qualities Needed: Content writing, social media analytics, creativity. Hidden cues: 'Passion for creative campaigns a must' suggests a fast-paced team that values initiative and fresh ideas.",
+      "What it really means: An entry-level developer role building and maintaining code collaboratively. Skills/Qualities Needed: Required\u2014Python and Git; Preferred\u2014teamwork and problem-solving. Hidden cues: Emphasizing 'team player' indicates agile/collaborative development and code reviews.",
+      "What it really means: A frontline support role handling multiple customer inquiries simultaneously. Skills/Qualities Needed: Strong verbal/written communication, multitasking, adaptability. Hidden cues: 'Willingness to work flexible hours' signals shift work, weekends, or rotating schedules."
+    ],
+    "Resume Audit": [
+      "No, it is missing a dedicated Skills section. Adding a clear Skills section (e.g., SEO, Google Analytics, Canva, Meta Ads, Email Marketing) and strengthening the Work Experience section with measurable impact would significantly improve the resume.",
+      "Weak verb example: 'Helped with email campaigns for new product launches.' Strong rewrite: 'Designed and executed targeted email campaigns for 3 new product launches, achieving a 24% open rate.'",
+      "No, there are currently no quantifiable metrics. For example, 'Created posts for Facebook, Instagram, and LinkedIn' could be rewritten as 'Created and scheduled 40+ posts across Facebook, Instagram, and LinkedIn, growing follower engagement by 30% in 6 months.'",
+      "For a Digital Marketing Executive role, she should emphasize social media campaign management, content strategy, email marketing automation, analytics/KPI tracking, and relevant digital tools rather than retail shelf organization."
+    ],
+    "Interview Response Simulator": [
+      "I bring a strong combination of hard skills in CAD modeling and prototype testing, along with soft skills like collaborative problem-solving and analytical thinking. During my two-month automotive design internship, I applied these skills to refine component designs and validate performance\u2014directly aligning with the technical and teamwork demands of this role.",
+      "During my internship, a prototype bracket failed stress testing just days before a design review. I systematically analyzed the CAD tolerances, collaborated with a senior engineer to reinforce the stress points, and ran updated simulations. As a result, the revised prototype passed all safety checks on schedule.",
+      "I collaborated closely with a cross-functional team of four interns and engineers on a vehicle sub-assembly redesign. I coordinated CAD file updates, actively communicated design constraints during daily stand-ups, and integrated feedback quickly, helping the team deliver the final design ahead of deadline."
+    ],
+    "Interactive Interview Role-Play": [
+      "I am a final-year Information Technology student with hands-on experience in full-stack web development and data analysis. During my recent internship, I collaborated with engineers to build scalable features and improve user workflows. I am excited to bring my technical and communication skills to your team.",
+      "My greatest strength is structured problem-solving paired with clear communication. When facing complex bugs or tight deadlines, I break problems into actionable steps and keep stakeholders aligned so we deliver reliable results on time.",
