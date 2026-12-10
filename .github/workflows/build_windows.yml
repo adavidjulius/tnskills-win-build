@@ -1,0 +1,156 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Decode source files and verify SHA256
+        shell: python
+        run: |
+          import base64, gzip, hashlib
+          from pathlib import Path
+
+          expected = {
+              "tnskills_auto.py": "ae902f149a6d7668c9935d8a641e6f660e9ac3f001ff205b2bbf6ee9736d1051",
+              "qa_bank.json": "e4ab830c13b73d35928de949064a633dfceccaef170ed00d8eeebb1b07c1b66a",
+              "test_windows_build.py": "9506401331834a5d83bac935b31745ac4c2eb314ed807308bc78bf01e13617a5",
+          }
+          for name, want_sha in expected.items():
+              b64_text = Path("src", f"b64_{name}.txt").read_text(encoding="utf-8").strip()
+              raw = gzip.decompress(base64.b64decode(b64_text))
+              Path(name).write_bytes(raw)
+              got_sha = hashlib.sha256(raw).hexdigest()
+              print(f"{name}: size={len(raw)} sha256={got_sha}")
+              assert got_sha == want_sha, f"SHA mismatch for {name}: {got_sha} != {want_sha}"
+
+      - name: Install Python packages and Playwright Chromium
+        shell: cmd
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright pyinstaller google-genai
+          python -m playwright install chromium
+
+      - name: Run Windows bank & DOM test suite
+        shell: cmd
+        run: |
+          python test_windows_build.py
+
+      - name: Build Windows standalone EXE with PyInstaller
+        shell: cmd
+        run: |
+          pyinstaller --noconfirm --onefile --name tnskills_auto --add-data "qa_bank.json;." --hidden-import google.genai tnskills_auto.py
+
+      - name: Verify EXE, capture report, zip and chunk for retrieval
+        shell: python
+        run: |
+          import hashlib, json, subprocess, zipfile
+          from pathlib import Path
+
+          exe_path = Path("dist/tnskills_auto.exe")
+          assert exe_path.is_file(), "dist/tnskills_auto.exe was not produced"
+
+          report_lines = []
+          for flag, required in [("--help", True), ("--self-test", True), ("--test-voice", False)]:
+              proc = subprocess.run([str(exe_path), flag], capture_output=True, text=True, timeout=120)
+              report_lines.append(f"=== EXE {flag} (exit={proc.returncode}) ===")
+              report_lines.append(proc.stdout.strip())
+              if proc.stderr.strip():
+                  report_lines.append("[STDERR]")
+                  report_lines.append(proc.stderr.strip())
+              report_lines.append("")
+              if required:
+                  assert proc.returncode == 0, f"{flag} failed with {proc.returncode}: {proc.stderr}"
+              if flag == "--self-test":
+                  assert "SELF_TEST_PASSED" in proc.stdout, f"Missing SELF_TEST_PASSED in: {proc.stdout}"
+
+          exe_bytes = exe_path.read_bytes()
+          assert exe_bytes[:2] == b"MZ", "Not a valid Windows PE executable"
+          exe_sha = hashlib.sha256(exe_bytes).hexdigest()
+
+          out_dir = Path("build_output")
+          chunks_dir = out_dir / "chunks"
+          chunks_dir.mkdir(parents=True, exist_ok=True)
+
+          zip_path = out_dir / "tnskills_auto_exe.zip"
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              zf.write(exe_path, arcname="tnskills_auto.exe")
+
+          zip_bytes = zip_path.read_bytes()
+          zip_sha = hashlib.sha256(zip_bytes).hexdigest()
+
+          chunk_size = 680000
+          chunks = []
+          for idx, offset in enumerate(range(0, len(zip_bytes), chunk_size)):
+              part_name = f"part_{idx:03d}.bin"
+              part_bytes = zip_bytes[offset:offset + chunk_size]
+              (chunks_dir / part_name).write_bytes(part_bytes)
+              chunks.append({
+                  "name": part_name,
+                  "size": len(part_bytes),
+                  "sha256": hashlib.sha256(part_bytes).hexdigest(),
+              })
+
+          report_lines.insert(0, f"tnskills_auto.exe size={len(exe_bytes)} sha256={exe_sha}")
+          report_lines.insert(1, f"tnskills_auto_exe.zip size={len(zip_bytes)} sha256={zip_sha} chunks={len(chunks)}")
+          report_lines.insert(2, "")
+          (out_dir / "REPORT.txt").write_text("\n".join(report_lines), encoding="utf-8")
+
+          manifest = {
+              "exe_name": "tnskills_auto.exe",
+              "exe_size": len(exe_bytes),
+              "exe_sha256": exe_sha,
+              "zip_name": "tnskills_auto_exe.zip",
+              "zip_size": len(zip_bytes),
+              "zip_sha256": zip_sha,
+              "chunk_size": chunk_size,
+              "chunks": chunks,
+          }
+          (out_dir / "MANIFEST.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+          print(f"Prepared {len(chunks)} chunks; exe_sha={exe_sha}; zip_sha={zip_sha}")
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tnskills-windows-exe
+          path: |
+            build_output/tnskills_auto_exe.zip
+            build_output/REPORT.txt
+            build_output/MANIFEST.json
+
+      - name: Push build_output to build-artifacts branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan build-artifacts
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          git add -f build_output
+          git commit -m "Windows EXE build output"
+          git push -f origin build-artifacts
+
+      - name: Create GitHub Release v1.0.0
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [ -f build_output/tnskills_auto_exe.zip ]; then
+            gh release delete v1.0.0 -y >/dev/null 2>&1 || true
+            gh release create v1.0.0 build_output/tnskills_auto_exe.zip build_output/REPORT.txt --title "tnskills_auto.exe Windows Build" --notes "Automated Windows PE32+ build" || true
+          fi
