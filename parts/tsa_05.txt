@@ -1,0 +1,195 @@
+    """Solve both Flashcards challenges using qa_bank first, then Gemini fallback."""
+    flash_bank = bank.get("flashcards", {})
+    cards_list = lookup_best_match(title, flash_bank, threshold=0.60) or [
+        c for cl in flash_bank.values() for c in cl
+    ]
+
+    for _ in range(25):
+        dlg_txt = dialog.inner_text()
+        if "Results" in dlg_txt or "Completed" in dlg_txt:
+            return True
+        front = dlg_txt
+        flip = dialog.locator("text=Click to reveal answer").last
+        if flip.count() > 0 and flip.is_visible():
+            flip.click()
+            page.wait_for_timeout(350)
+        back = dialog.inner_text()
+        matches_btn = dialog.locator("button").filter(has_text=re.compile(r"^MATCHES$", re.I)).first
+        doesnt_btn = dialog.locator("button").filter(has_text=re.compile(r"DOESN'T MATCH", re.I)).first
+        if matches_btn.count() == 0 or doesnt_btn.count() == 0:
+            return False
+
+        expected = None
+        nf, nb = normalize_text(front), normalize_text(back)
+        for c in cards_list:
+            cf = normalize_text(c.get("front", ""))
+            if cf and cf in nf:
+                expected = bool(c.get("expected_match", True))
+                break
+        if expected is None:
+            for c in cards_list:
+                cb = normalize_text(c.get("back", ""))
+                if cb and cb in nb:
+                    expected = bool(c.get("expected_match", True))
+                    break
+        if expected is None:
+            expected = engine.flashcard_matches(front, back)
+        (matches_btn if expected else doesnt_btn).click()
+        page.wait_for_timeout(400)
+    return True
+
+
+def solve_practice_modal(page: Page, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Handle any open Practice Activity dialog autonomously with full Modules 1-10 qa_bank."""
+    dialog = page.locator("[role='dialog']").first
+    text_ans: dict[str, str] = bank.get("text_answers", {})
+    read_smart_by_title: dict[str, list[str]] = bank.get("read_smart_by_title", {})
+    fill_by_prompt: dict[str, list[str]] = bank.get("fill_in_blanks_by_prompt", {})
+
+    for start_label in ("START MATCHING", "START"):
+        sb = dialog.locator("button").filter(has_text=re.compile(rf"^{start_label}$", re.I)).first
+        if sb.count() > 0 and sb.is_visible():
+            sb.click()
+            page.wait_for_timeout(600)
+
+    try:
+        dlg_txt = dialog.inner_text()
+        if dialog.locator("button:has-text('GET FEEDBACK')").count() > 0:
+            q_blocks = [h.inner_text().strip() for h in dialog.locator("h6").all() if h.is_visible()]
+            textareas = [t for t in dialog.locator("textarea").all() if t.is_visible()]
+            fb_btns = [b for b in dialog.locator("button:has-text('GET FEEDBACK')").all() if b.is_visible()]
+
+            # 1) Direct title lookup from read_smart_by_title (all 24 activities!)
+            title_answers = lookup_best_match(title, read_smart_by_title, threshold=0.65)
+            resolved: dict[int, str] = {}
+            unseen_indices, unseen_qs = [], []
+            for idx in range(len(textareas)):
+                if isinstance(title_answers, list) and idx < len(title_answers):
+                    resolved[idx] = str(title_answers[idx])
+                    continue
+                ql = q_blocks[idx] if idx < len(q_blocks) else f"Q{idx+1}"
+                ans = lookup_best_match(ql, text_ans, threshold=0.6)
+                if ans:
+                    resolved[idx] = str(ans)
+                else:
+                    unseen_indices.append(idx)
+                    unseen_qs.append(ql)
+            if unseen_qs:
+                for idx, ans in zip(unseen_indices, engine.batch_answer_texts(title, unseen_qs)):
+                    resolved[idx] = ans
+            for idx, ta in enumerate(textareas):
+                ta.fill(resolved.get(idx, ""))
+                if idx < len(fb_btns):
+                    fb_btns[idx].click()
+                    page.wait_for_timeout(450)
+            for _ in range(40):
+                comp = dialog.locator("button:has-text('COMPLETE ACTIVITY'), button:has-text('MARK AS COMPLETE')").first
+                if comp.count() > 0 and comp.is_enabled():
+                    comp.click()
+                    page.wait_for_timeout(1200)
+                    break
+                time.sleep(0.5)
+
+        elif "Prompt " in dlg_txt and dialog.locator("button:has-text('SUBMIT')").count() > 0:
+            for _step_idx in range(25):
+                cur_txt = dialog.inner_text()
+                if "Activity Complete" in cur_txt:
+                    break
+                inputs = [el for el in dialog.locator("input, textarea").all() if el.is_visible()]
+                if not inputs:
+                    break
+                # Extract clean prompt sentence between "Prompt X of Y" and "SUBMIT"
+                m_body = re.search(r"Prompt\s+(\d+)\s+of\s+(\d+)\s*(.*?)\s*(?:SUBMIT|FINISH|CLOSE)", cur_txt, re.S)
+                prompt_query = m_body.group(3) if m_body else cur_txt
+                is_last_prompt = bool(m_body and int(m_body.group(1)) == int(m_body.group(2)))
+                matched_answers = lookup_best_match(prompt_query, fill_by_prompt, threshold=0.60, collapse_underscores=True)
+                if isinstance(matched_answers, list) and matched_answers:
+                    for bi, inp in enumerate(inputs):
+                        val = str(matched_answers[bi] if bi < len(matched_answers) else matched_answers[0])
+                        inp.fill(val)
+                else:
+                    ans = engine.answer_text(prompt_query, max_words=6)
+                    inputs[0].fill(ans)
+                sub = dialog.locator("button:has-text('SUBMIT')").first
+                if sub.count() > 0 and sub.is_enabled():
+                    sub.click()
+                    page.wait_for_timeout(550)
+                if is_last_prompt:
+                    fin = dialog.locator("button:has-text('FINISH')").first
+                    if fin.count() > 0 and fin.is_enabled():
+                        fin.click()
+                        page.wait_for_timeout(800)
+                        break
+
+        elif "Flashcards" in title or "Flashcards" in dlg_txt or "MATCHES" in dlg_txt:
+            solve_flashcards_dialog(page, dialog, title, bank, engine)
+        elif "Odd One Out" in title or "Mistake" in title or "Incorrect" in title or "Tone" in title or "Weak Statements" in title or "Spot the Correct Usage" in title:
+            solve_odd_one_out_dialog(page, dialog, title, bank, engine)
+        elif "REORDER" in title or "Story Builder" in title or "Order" in title or "Sequencing" in title or "Politeness" in title or "Timeline" in title or "Arrange" in title:
+            solve_reorder_dialog(page, dialog, title, bank, engine)
+        elif "Match" in title or "Memory Match" in dlg_txt:
+            if not solve_drag_match_dialog(page, dialog, title, bank, engine):
+                pairs = bank.get("memory_match_pairs", [])
+                pair_map = {normalize_text(a): normalize_text(b) for a, b in pairs}
+                pair_map.update({normalize_text(b): normalize_text(a) for a, b in pairs})
+                known: dict[int, str] = {}
+                cards = [b for b in dialog.locator("button").all() if b.is_visible() and b.inner_text().strip() in ("?", "")]
+                for i in range(len(cards)):
+                    if "Results" in dialog.inner_text():
+                        break
+                    cards[i].click()
+                    page.wait_for_timeout(250)
+                    txt = normalize_text(cards[i].inner_text())
+                    if txt:
+                        known[i] = txt
+                        mate = pair_map.get(txt)
+                        if mate:
+                            for j, ktxt in known.items():
+                                if j != i and ktxt == mate:
+                                    cards[j].click()
+                                    page.wait_for_timeout(350)
+                                    break
+        else:
+            if not solve_drag_match_dialog(page, dialog, title, bank, engine):
+                engine.recover_from_error(page, f"Unhandled dialog: {title}")
+    except Exception as exc:
+        log("RECOVER", f"Activity '{title}' error: {exc}")
+        if not engine.recover_from_error(page, str(exc)):
+            raise
+
+    close_btn = dialog.locator("button:has-text('CLOSE')").first
+    if close_btn.count() > 0 and close_btn.is_visible():
+        close_btn.click()
+        page.wait_for_timeout(500)
+
+
+def wait_for_reading_completion(page: Page, max_wait_sec: int = 44) -> None:
+    """Scroll to bottom and wait until the page shows '\\nCompleted\\n' so record_page_progress finishes."""
+    for i in range(max_wait_sec // 2):
+        handle_common_modals(page)
+        done = page.evaluate("""() => {
+            const containers = [
+                document.documentElement,
+                ...Array.from(document.querySelectorAll('div')).filter(d => d.scrollHeight > d.clientHeight + 200)
+            ];
+            for (const c of containers) c.scrollTop = c.scrollHeight;
+            window.scrollTo(0, document.body.scrollHeight);
+            return document.body.innerText.includes('\\nCompleted\\n');
+        }""")
+        if done:
+            log("READ", f"Lesson page marked Completed ({(i+1)*2}s).")
+            return
+        time.sleep(2.0)
+
+
+def process_study_page(page: Page, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Complete the currently open page (study page + activities, DLS, or Quiz)."""
+    handle_common_modals(page)
+    h4 = page.locator("h4").first
+    title = h4.inner_text().strip() if h4.count() > 0 else ""
+    log("PAGE", f"Active Study Page: {title or page.url}")
+
+    if title == "Quiz" or "\nQuiz\n" in page.locator("body").inner_text():
+        solve_quiz(page, bank, engine)
+        return
+    if "Dynamic Learning Simulation" in title:

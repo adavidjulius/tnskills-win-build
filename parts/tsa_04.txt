@@ -1,0 +1,156 @@
+        # Proven @dnd-kit handler (Steps 1046 & 1355): multi-pass PointerEvent+MouseEvent
+        # from right [role="button"] draggable onto left <p>'s parentElement container.
+        if pairs_bank:
+            page.evaluate("""async (pairs) => {
+                const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+                const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                const dlg = document.querySelector('[role="dialog"]');
+                if (!dlg) return;
+                const dndDrag = async (src, dst) => {
+                    const sr = src.getBoundingClientRect();
+                    const dr = dst.getBoundingClientRect();
+                    const sx = sr.left + sr.width / 2, sy = sr.top + sr.height / 2;
+                    const dx = dr.left + dr.width / 2, dy = dr.top + dr.height / 2;
+                    src.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1 }));
+                    src.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy, button: 0, buttons: 1 }));
+                    await sleep(40);
+                    for (let t = 1; t <= 6; t++) {
+                        const cx = sx + (dx - sx) * (t / 6);
+                        const cy = sy + (dy - sy) * (t / 6);
+                        document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 }));
+                        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, buttons: 1 }));
+                        await sleep(20);
+                    }
+                    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: dx, clientY: dy, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 0 }));
+                    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: dx, clientY: dy, button: 0, buttons: 0 }));
+                    await sleep(180);
+                };
+                for (let pass = 0; pass < 5; pass++) {
+                    if (dlg.innerText.includes('Results')) break;
+                    for (const [lRaw, rRaw] of pairs) {
+                        const nl = norm(lRaw), nr = norm(rRaw);
+                        const src = Array.from(dlg.querySelectorAll('[role="button"]')).find(e => norm(e.innerText) === nr || norm(e.innerText).includes(nr));
+                        const p = Array.from(dlg.querySelectorAll('p')).find(e => !e.closest('[role="button"]') && (norm(e.innerText) === nl || norm(e.innerText).includes(nl)));
+                        const dst = p?.parentElement || p;
+                        if (src && dst && !dst.innerText.includes('\u2713')) await dndDrag(src, dst);
+                    }
+                }
+            }""", pairs_bank)
+            page.wait_for_timeout(600)
+            return True
+
+        dnd_btns = [b for b in dialog.locator("button, [role='button']").all() if b.is_visible() and b.inner_text().strip() not in ("CLOSE", "START", "START MATCHING")]
+        btn_texts = {normalize_text(b.inner_text()) for b in dnd_btns}
+        cards = [c for c in dialog.locator(".MuiCard-root").all() if c.is_visible() and normalize_text(c.inner_text()) not in btn_texts]
+        if dnd_btns and cards:
+            left_texts = [c.inner_text().strip() for c in cards]
+            right_texts = [b.inner_text().strip() for b in dnd_btns]
+            for l_txt, r_txt in engine.match_pairs(title, left_texts, right_texts):
+                src = dialog.locator(f"button:has-text({json.dumps(r_txt[:28])}), [role='button']:has-text({json.dumps(r_txt[:28])})").first
+                dst = dialog.locator(f".MuiCard-root:has-text({json.dumps(l_txt[:28])})").first
+                if src.count() > 0 and dst.count() > 0:
+                    perform_drag(page, src, dst)
+            return True
+    finally:
+        page.evaluate("() => document.getElementById('tnskills-fit-match')?.remove()")
+    return False
+
+
+def solve_reorder_dialog(page: Page, dialog: Locator, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> bool:
+    """Solve all 6 Reorder activities via HTML5 DragEvent on li[draggable=true] or @hello-pangea/dnd."""
+    reorder_bank: dict[str, list[str]] = bank.get("reorder", {})
+    known_seq = lookup_best_match(title, reorder_bank, threshold=0.65)
+
+    draggables = dialog.locator("[data-rfd-draggable-id]")
+    if draggables.count() >= 2:
+        items = [draggables.nth(i).inner_text().strip() for i in range(draggables.count())]
+        target_seq = known_seq or engine.order_items(title, items)
+        for target_idx, item_text in enumerate(target_seq):
+            live_drags = dialog.locator("[data-rfd-draggable-id]")
+            src = dialog.locator(f"[data-rfd-draggable-id]:has-text({json.dumps(item_text[:30])})").first
+            dst = live_drags.nth(target_idx)
+            if src.count() > 0 and dst.count() > 0:
+                perform_drag(page, src, dst)
+    else:
+        li_locs = dialog.locator("li[draggable='true'], li")
+        if li_locs.count() < 2:
+            return False
+        items = [re.sub(r"^\d+\.\s*", "", li_locs.nth(i).inner_text().strip()) for i in range(li_locs.count())]
+        target_seq = known_seq or engine.order_items(title, items)
+        # Proven HTML5 DragEvent + DataTransfer handler (Steps 769, 997, 1190)
+        page.evaluate("""async (targetOrder) => {
+            const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+            const norm = (s) => (s || '').replace(/^\\d+\\.\\s*/, '').replace(/\\s+/g, ' ').trim().toLowerCase();
+            const dlg = document.querySelector('[role="dialog"]');
+            const dragMove = (src, dst) => {
+                const dt = new DataTransfer();
+                src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                dst.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                src.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            };
+            for (let i = 0; i < targetOrder.length; i++) {
+                const targetText = norm(targetOrder[i]);
+                for (let tries = 0; tries < 5; tries++) {
+                    const lis = Array.from(dlg.querySelectorAll('li[draggable="true"], li')).filter(li => li.innerText.trim().length > 0);
+                    const curIdx = lis.findIndex(li => norm(li.innerText) === targetText || norm(li.innerText).includes(targetText.slice(0, 35)));
+                    if (curIdx === -1 || curIdx === i) break;
+                    dragMove(lis[curIdx], lis[i]);
+                    await sleep(120);
+                }
+            }
+        }""", target_seq)
+        page.wait_for_timeout(400)
+
+    sub = dialog.locator("button:has-text('SUBMIT ORDER'), button:has-text('SUBMIT'), button:has-text('CHECK')").first
+    if sub.count() > 0 and sub.is_visible() and sub.is_enabled():
+        sub.click()
+        page.wait_for_timeout(1000)
+    return True
+
+
+def solve_odd_one_out_dialog(page: Page, dialog: Locator, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> bool:
+    """Solve all 6 Odd One Out activities via qa_bank lookup (click-to-remove or drag-to-remove)."""
+    odd_bank: dict[str, list[str]] = bank.get("odd_one_out", {})
+    wrong_items = lookup_best_match(title, odd_bank, threshold=0.65)
+
+    draggables = dialog.locator("[data-rfd-draggable-id]")
+    if draggables.count() > 0:
+        items = [draggables.nth(i).inner_text().strip() for i in range(draggables.count())]
+        if not wrong_items:
+            wrong_items = engine.pick_odd_items(title, items)
+        dropzone = dialog.locator("[data-rfd-droppable-id]").last
+        for wrong_txt in wrong_items:
+            src = dialog.locator(f"[data-rfd-draggable-id]:has-text({json.dumps(wrong_txt[:30])})").first
+            if src.count() > 0 and dropzone.count() > 0:
+                perform_drag(page, src, dropzone)
+    else:
+        if not wrong_items:
+            raw_items = [
+                el.inner_text().strip()
+                for el in dialog.locator("[role='button'], button").all()
+                if el.is_visible() and el.inner_text().strip() not in ("CANCEL", "SUBMIT ANSWER", "CLOSE", "TRY AGAIN")
+            ]
+            wrong_items = engine.pick_odd_items(title, raw_items)
+        for wrong_txt in wrong_items:
+            clicked = page.evaluate("""(targetText) => {
+                const dlg = document.querySelector('[role="dialog"]');
+                const els = Array.from(dlg.querySelectorAll('[role="button"], button, li, div'));
+                const match = els.find(el => el.innerText && el.innerText.trim() === targetText.trim());
+                if (!match) return false;
+                const innerBtn = match.querySelector('button');
+                (innerBtn || match).click();
+                return true;
+            }""", wrong_txt)
+            if clicked:
+                page.wait_for_timeout(120)
+
+    sub = dialog.locator("button:has-text('SUBMIT ANSWER'), button:has-text('SUBMIT')").first
+    if sub.count() > 0 and sub.is_visible() and sub.is_enabled():
+        sub.click()
+        page.wait_for_timeout(1000)
+    return True
+
+
+def solve_flashcards_dialog(page: Page, dialog: Locator, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> bool:
