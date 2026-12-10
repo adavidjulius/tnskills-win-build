@@ -1,0 +1,159 @@
+      "I sometimes spend extra time refining minor details, which can slow down early drafts. To improve this, I now set clear time-boxes for each milestone and prioritize core functionality first before polishing.",
+      "During a college hackathon, our backend API failed three hours before the demo. I stayed calm, isolated the database query bottleneck, delegated UI testing to my teammate, and deployed a clean fix. We delivered on time and placed second overall.",
+      "Thank you for the opportunity! Could you share what success looks like in the first 90 days for this role, and how the team collaborates on new projects?"
+    ],
+    "Interactive Scenario Builder": [
+      "During last week's team meeting.",
+      "John frequently interrupted teammates while they were speaking.",
+      "Other team members could not finish sharing their ideas, which slowed down discussion and reduced collaboration.",
+      "Let's agree on a meeting norm where everyone finishes their point before others respond, or use a raised-hand signal so all voices are heard.",
+      "The project report was due yesterday.",
+      "Emily has not yet submitted her assigned section of the report.",
+      "The team is running out of time to review and finalize the complete report before submission.",
+      "Let's check in on what support Emily needs to finish her section today and set earlier milestone check-ins for future reports."
+    ],
+    "Retail Purchase Role-Play": [
+      "Excuse me, do you have this item in a different size or colour, please?",
+      "B) 'I'll take it.' It is polite, natural, and courteous in retail conversations, whereas 'I want this' and 'Give me that' sound abrupt and demanding.",
+      "You should bring proof of purchase, such as the original receipt or bank statement, along with the faulty item.",
+      "I'd prefer a refund, please. Could you help me process a refund for this item?",
+      "Hi, I bought this pair of shoes yesterday, but unfortunately they don't fit well. Here is my receipt. Could I please exchange them for the next size up?",
+      "Excuse me, could you please tell me how much this item costs?"
+    ],
+    "Scenario-Based Decision Making": [
+      "Laptop X is cheaper than Laptop Y, so it won't break the bank initially, but its shorter battery life can be inconvenient. Although Laptop Y is more expensive, it offers longer battery life and gives you more bang for your buck in the long run.",
+      "Buying equipment requires a higher upfront cost and may cost an arm and a leg at first, yet it provides greater long-term savings. Leasing is more affordable initially, though it is less economical over time since you only get temporary use.",
+      "Buying office supplies online is more convenient than shopping in-store, even though waiting for delivery is slower and you cannot inspect items beforehand. Shopping in-store takes more time, so you should shop around and weigh whether immediate inspection is worth your while."
+    ],
+    "Emotion in Ads: Spot the Feeling": [
+      "Ad 1 reflects warmth, happiness, and love/family joy. Phrases like 'warm, delicious meal with your loved ones', 'celebration', 'laughter, love, and unforgettable moments' evoke comfort and emotional fulfillment, encouraging readers to associate the product with happy family memories.",
+      "Ad 2 suggests urgency and fear of missing out (FOMO). Phrases like 'Time is running out!', 'act now', 'limited number of slots', and 'don't risk being left behind' pressure consumers to decide quickly without overthinking.",
+      "Phrases like 'Be part of a community that cares', 'Join millions of satisfied members', and 'Together, we create connections that last a lifetime' foster belonging. Belonging is persuasive because people naturally want social connection and trust what many others already value.",
+      "Ad 4 sparks curiosity, excitement, and wonder about innovation using phrases like 'Discover the technology that's changing the way we live', 'explore innovations that you never thought were possible', and 'experience the future today'."
+    ],
+    "Advertisement Analysis": [
+      "'Limited-time offer' and 'Buy now!' are meant to create urgency and push consumers toward an impulse purchase.",
+      "Yes, 'Lose 10kg in 2 weeks!' and 'Scientifically proven formula' are unrealistic and potentially misleading because losing 10kg in two weeks is unsafe/unproven without credible clinical evidence.",
+      "It uses Authority / Expert Endorsement to build trust and credibility.",
+      "Check the full ingredient list, look for independent third-party safety certifications, verify who the 'experts' are, and read unbiased consumer reviews.",
+      "It highlights ethical consumerism, sustainability, and social responsibility through 'sustainable farming' and 'fair-trade certified'.",
+      "Yes, it appeals to positive emotions such as enjoyment ('Enjoy'), personal well-being ('good for you'), and pride/care for the environment ('good for the planet')."
+    ],
+    "Share Your Hobby": [
+      "In my free time, I love to go hiking in the hills and I am also quite good at sketching landscapes. Exploring peaceful forest trails is incredibly relaxing, and I always feel refreshed and energized afterward. Unlike staying indoors, which can make me feel bored, outdoor adventures keep me inspired and creative."
+    ],
+    "Role-Play Conversation": [
+      "Rohan enjoys running/jogging, and he does it every morning because it helps him clear his mind before starting the day.",
+      "Rohan feels really refreshed when running outdoors early in the morning, surrounded by nature in a quiet park.",
+      "Aisha practices yoga at home, and she describes it as calming.",
+      "They both value healthy, mindful fitness habits and suggest trying each other's hobby\u2014Aisha joining Rohan for a short run and Rohan trying a yoga session with her.",
+      "\"Do you prefer running outdoors or on a treadmill?\" (or \"When you're not at work, how do you usually spend your free time?\")"
+    ],
+    "Time Challenge: Scenario Decision Game": [
+      "B. Check deadlines and start with the project due first, planning time slots for the rest.",
+      "A. Take a few minutes to sort tasks by urgency and importance.",
+      "A. Track how much time each task actually takes and adjust your schedule next time.",
+      "A. Put your phone on silent and use a 'focus mode' timer for 30 minutes.",
+      "A. Take a short break or plan an evening off to recharge."
+    ],
+    "Second Conditional Reflection Journal": [
+      "If I managed my time better, I would complete all my assignments ahead of schedule and enjoy stress-free evenings.",
+      "If I reduced my stress levels, I might sleep more deeply and stay calmer during busy exam weeks.",
+      "If I tried a new lifestyle habit, I would wake up at 6 a.m. every day to meditate and plan my priorities.",
+      "If I didn't procrastinate so much, I could finish my projects early and have extra time to learn new technical skills.",
+      "If I prioritized my tasks more effectively, I would focus on high-impact work first instead of getting distracted by minor chores.",
+      "If I had more free time, I might take up photography and read more books each month.",
+      "If I ate healthier meals, I would have more consistent energy and sharper focus throughout the day.",
+      "If I exercised regularly, I could improve my stamina, boost my mood, and feel much stronger.",
+      "If I balanced work and relaxation better, I would prevent burnout and stay more motivated in my studies.",
+      "If I focused on personal growth daily, I might become a more confident communicator and achieve my long-term career goals faster."
+    ],
+    "Passive Voice Transformation": [
+      "The remote village was affected by a volcanic eruption. (Note: 'erupt' is intransitive, so in passive form: The remote village was struck by an erupting volcano.)",
+      "The streets of the town were flooded by heavy rains.",
+      "Several buildings were damaged by the earthquake.",
+      "The trees were uprooted by strong winds.",
+      "The coastal villages were destroyed by the tsunami.",
+      "The bridges were carried away by the river.",
+      "The old church was struck by lightning.",
+      "The airport terminals were damaged by the hurricane.",
+      "The sandy beach was reshaped by ocean waves.",
+      "The farmers' crops were ruined by the drought."
+    ]
+  },
+  "fill_in_blanks_by_prompt": {
+    "_________ the manager arrives, we will begin the meeting.": [
+      "when"
+    ],
+    "I\u2019ll email you _______ I receive the client\u2019s confirmation.": [
+      "when"
+    ],
+    "________ the internet goes down, call the IT department immediately.": [
+      "if"
+    ],
+    "We usually have coffee together ________ the lunch break starts.": [
+      "when"
+    ],
+    "________ you finish the report today, we can submit it to the client.": [
+      "if"
+    ],
+    "________ the supplier agrees, we will place a bigger order.": [
+      "if"
+    ],
+    "I feel more focused _______ I start my day with exercise.": [
+      "when"
+    ],
+    "Our office lights automatically turn off _______ it gets dark outside.": [
+      "when"
+    ],
+    "You should call me ________ you face any difficulty with the project.": [
+      "if"
+    ],
+    "We clap and celebrate ________ a teammate achieves their target.": [
+      "when"
+    ],
+    "I (manage/managed) several projects last year.": [
+      "managed"
+    ],
+    "I (have developed/developed) skills in customer service over the past two years.": [
+      "have developed"
+    ],
+    "Our team (launch/launched) a new product last quarter.": [
+      "launched"
+    ],
+    "The manager (approved/has approved) the budget for the new project last month.": [
+      "approved"
+    ],
+    "I (attended/have attended) multiple workshops to improve my skills this year.": [
+      "have attended"
+    ],
+    "I (coordinated/have coordinated) with cross-functional teams on several initiatives.": [
+      "have coordinated"
+    ],
+    "Over the past year, I (trained/have trained) five new team members.": [
+      "have trained"
+    ],
+    "I (implement/implemented) a new reporting system two months ago.": [
+      "implemented"
+    ],
+    "The team (completed/has completed) the project ahead of schedule last week.": [
+      "completed"
+    ],
+    "I (reviewed/have reviewed) performance reports regularly to track progress.": [
+      "have reviewed"
+    ],
+    "I ________ (attend) a virtual conference before.": [
+      "have attended"
+    ],
+    "Have you ________ (ever/submit) a research paper to this journal?": [
+      "ever submitted"
+    ],
+    "She ________ (never/lead) a client presentation.": [
+      "has never led"
+    ],
+    "We ________ (be) to the new laboratory twice this semester.": [
+      "have been"
+    ],
+    "I ________ (not/complete) the quarterly report yet.": [
+      "have not completed"
+    ],

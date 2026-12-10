@@ -1,0 +1,278 @@
+    "Has John ________ (review) this project proposal before?": [
+      "reviewed"
+    ],
+    "My colleagues ________ (gone) to the conference room; they will return soon.": [
+      "have gone"
+    ],
+    "She ________ (not/attend) the team training today.": [
+      "has not attended"
+    ],
+    "They ________ (be) to the partner university before the collaboration started.": [
+      "have been"
+    ],
+    "He ________ (go) to the main office; he is still there.": [
+      "has gone"
+    ],
+    "\u201cThe city\u2019s mayor announced a new recycling initiative starting July 1st, which aims to reduce landfill waste by 20%.\u201d": [
+      "Hard News"
+    ],
+    "\u201cWalking through the park on a summer evening, you notice children laughing and the smell of fresh flowers; the new community gardens are bringing the neighbourhood together.\u201d": [
+      "Feature Story"
+    ],
+    "\u201cThe annual town festival will take place this weekend, featuring local music, food stalls, and craft exhibitions.\u201d": [
+      "Hard News"
+    ],
+    "\u201cIn my view, the city\u2019s new recycling plan is a step in the right direction, but more aggressive policies are needed.\u201d": [
+      "Opinion"
+    ],
+    "\u201cFor Maria, opening her small caf\u00e9 was more than a business venture\u2014it was a lifelong dream that brought warmth to her entire neighbourhood.\u201d": [
+      "Feature Story"
+    ],
+    "\u201cI believe the government\u2019s new transportation policy favours urban commuters at the expense of rural communities.\u201d": [
+      "Opinion"
+    ],
+    "The new city park covers 15 acres and includes a playground and jogging track.": [
+      "Fact"
+    ],
+    "The mayor announced that the bridge construction will be completed by December.": [
+      "Fact"
+    ],
+    "The park is the most beautiful place in the entire city.": [
+      "Opinion"
+    ],
+    "I think the mayor\u2019s plan to build the bridge is a waste of money.": [
+      "Opinion"
+    ],
+    "The school\u2019s science fair had 120 participants this year.": [
+      "Fact"
+    ],
+    "Storytelling sessions are the most fun activity for kids in the whole city.": [
+      "Opinion"
+    ],
+    "The science fair was incredibly inspiring and the best event of the year.": [
+      "Opinion"
+    ],
+    "According to the health department, vaccination rates increased by 10% last month.": [
+      "Fact"
+    ],
+    "Vaccinations are clearly the most effective way to protect children, as far as I know.": [
+      "Opinion"
+    ],
+    "The library will host a storytelling session every Saturday morning.": [
+      "Fact"
+    ],
+    "It\u2019s too noisy here. ________ we move to the conference room?": [
+      "Shall"
+    ],
+    "Don\u2019t worry about the minutes. I ________ send them to everyone after the meeting.": [
+      "will"
+    ],
+    "We _________ (meet) the new intern at 10 a.m. tomorrow.": [
+      "are meeting"
+    ],
+    "The printer isn\u2019t working. I _______ call the technician right away.": [
+      "will"
+    ],
+    "________ I help you prepare the slides for the presentation?": [
+      "Shall"
+    ],
+    "The manager _________ (review) the reports this afternoon.": [
+      "is reviewing"
+    ],
+    "It\u2019s raining heavily. We _________ postpone the outdoor event.": [
+      "will"
+    ],
+    "I __________ (visit) the factory site on Friday to check the production progress.": [
+      "am visiting"
+    ],
+    "__________ we discuss the client\u2019s feedback in the next meeting?": [
+      "Shall"
+    ],
+    "The project deadline is close. I ________ stay late today to finish the data analysis.": [
+      "will"
+    ],
+    "Oh no! We forgot to send the email. I ________ send it right now.": [
+      "will"
+    ],
+    "I ______ ______ ______ meet the client tomorrow morning; it\u2019s already scheduled.": [
+      "am",
+      "going",
+      "to"
+    ],
+    "The report looks incomplete. I ________ help you finish it.": [
+      "will"
+    ],
+    "She ______  ______ ______present the marketing strategy at the conference next week.": [
+      "is",
+      "going",
+      "to"
+    ],
+    "They ________  ________  ________ open a new branch in the city center; the plan was finalized last month.": [
+      "are",
+      "going",
+      "to"
+    ],
+    "It\u2019s cold outside. I ________ take a jacket before leaving.": [
+      "will"
+    ],
+    "The team _______ _______ complete the project before the deadline. (high certainty if progress is on track)": [
+      "will",
+      "definitely"
+    ],
+    "The client ______ ______ sign the contract after reviewing it. (likely but not guaranteed)": [
+      "will",
+      "probably"
+    ],
+    "The new branch _______ _______ open in the city center. (planned, but could face delays)": [
+      "will",
+      "possibly"
+    ],
+    "The report _______ _______ contain errors that need correction. (uncertain until reviewed)": [
+      "may",
+      "probably"
+    ],
+    "The marketing campaign _______ _______ increase online engagement. (likely but results may vary)": [
+      "will",
+      "probably"
+    ],
+    "The office _______ _______ implement the new software next month. (certainly likely)": [
+      "will",
+      "definitely"
+    ],
+    "The manager ______ approve the proposal after reviewing the budget.": [
+      "may"
+    ],
+    "The delivery ______ be delayed due to heavy traffic.": [
+      "may"
+    ],
+    "I ______ join the online workshop if I finish my report early.": [
+      "might"
+    ],
+    "She ______ move to another city for a better job opportunity.": [
+      "may"
+    ],
+    "We ______ not meet the deadline unless everyone works overtime.": [
+      "might"
+    ],
+    "They ______ not participate in the event because of scheduling conflicts.": [
+      "might"
+    ],
+    "1. Supplier A is faster than Supplier B. Saying \u201cSupplier A is head and shoulders above Supplier B in speed\u201d is correct.": [
+      "Yes"
+    ],
+    "2. Buying in bulk saves money but requires extra storage. Saying \u201cBuying in bulk is the tip of the iceberg\u201d is correct.": [
+      "No"
+    ],
+    "3. Upgrading the software improves efficiency and reduces errors. Saying \u201cThis is a cut above\u201d is correct.": [
+      "No"
+    ],
+    "4. Two suppliers offer almost identical products. Saying \u201cIt\u2019s six of one, half a dozen of the other\u201d is correct.": [
+      "Yes"
+    ],
+    "5. Supplier B offers good quality at a reasonable price. Saying \u201cThis supplier gives the best bang for the buck\u201d is correct.": [
+      "Yes"
+    ],
+    "I\u2019m really good ___ (at / in) painting.": [
+      "at"
+    ],
+    "Watching the sunset at the beach is very ___ (relaxing / relaxed).": [
+      "relaxing"
+    ],
+    "I was ___ (amazing / amazed) by the magician\u2019s performance.": [
+      "amazed"
+    ],
+    "She\u2019s interested ___ (at / in) joining the local book club.": [
+      "in"
+    ],
+    "The roller coaster ride was ___ (thrilling / thrilled).": [
+      "thrilling"
+    ],
+    "He enjoys ___ (play / playing) football every weekend.": [
+      "playing"
+    ],
+    "I can\u2019t stand ___ (waiting / to wait) in long queues at amusement parks.": [
+      "waiting"
+    ],
+    "We went ___ (to / for) a walk in the park yesterday evening.": [
+      "for"
+    ],
+    "I\u2019m really keen ___ (on / at) learning how to bake cakes.": [
+      "on"
+    ],
+    "Reading novels is ___ (exciting / excited) because it lets me explore new worlds.": [
+      "exciting"
+    ],
+    "You ________ stop when the traffic light turns red.": [
+      "must"
+    ],
+    "Passengers ________ keep the emergency exit clear at all times.": [
+      "must"
+    ],
+    "You ________ park your car in front of a fire hydrant.": [
+      "mustn't"
+    ],
+    "Cyclists _________ wear reflective jackets when riding at night.": [
+      "must"
+    ],
+    "Drivers ________ drive over the speed limit, even if the road is empty.": [
+      "mustn\u2019t"
+    ]
+  },
+  "odd_one_out": {
+    "Pick the Incorrect Tense": [
+      "She is studying French every Monday.",
+      "He reads a book right now.",
+      "The team is meeting with the manager every Friday.",
+      "Right now, I help my colleague with a report.",
+      "The interns are submitting their weekly reports every Monday.",
+      "I am knowing the client requirements clearly."
+    ],
+    "Spot the Correct Usage!": [
+      "The protestors were shouting slogans while the police dispersed the crowd.",
+      "The shopkeeper was closing the shutters while the thief stole money.",
+      "Firefighters were trying to control the blaze when people watched from a distance.",
+      "The teacher was writing on the board while the students submitted their answers.",
+      "The audience was leaving the hall while the chief guest arrived."
+    ],
+    "Identify Weak Statements": [
+      "\u201cI have no weaknesses; I\u2019m perfect for the role.\u201d",
+      "\u201cI hate working with teams; I prefer doing everything myself.\u201d",
+      "\u201cI often miss deadlines because I can\u2019t manage time well.\u201d",
+      "\u201cI don\u2019t really have the patience to deal with clients.\u201d"
+    ],
+    "Spot the Professional Tone": [
+      "\"Approve this now.\"",
+      "\"You forgot to send the file again.\"",
+      "\"That\u2019s a bad plan.\"",
+      "\"I can\u2019t come. You handle it.\"",
+      "\"You did this wrong.\""
+    ],
+    "Spot the Error \u2013 Plans vs. Decisions": [
+      "I shall finish the report right now.",
+      "I am send the email to HR immediately.",
+      "I will going to the supplier meeting on Friday.",
+      "I will meeting the manager after lunch."
+    ],
+    "Spot the Mistake \u2013 Safety Inspector Prompts": [
+      "A motorcyclist is not wearing a helmet.",
+      "A passenger is standing in front of the bus door while it\u2019s moving.",
+      "A cyclist is using the pavement instead of the road.",
+      "A driver is talking on the phone while driving.",
+      "A car is parked in a no-parking zone.",
+      "A traveller is leaving luggage unattended at the airport."
+    ]
+  },
+  "reorder": {
+    "Sequencing Race": [
+      "I was born in Coimbatore.",
+      "I grew up in my hometown, surrounded by a close-knit community.",
+      "After high school, I moved to Chennai to join a university.",
+      "Initially, I wanted to pursue medicine, however I took up B.Sc. Computer Science.",
+      "During my second year of graduation, I completed an internship at a tech startup.",
+      "I specialized in artificial intelligence during my final year.",
+      "Finally, I presented my dissertation on machine learning applications.",
+      "I graduated with a Bachelor\u2019s degree in Computer Science in 2022.",
+      "After graduation, I participated in quite a few coding competitions.",
+      "This experience has prepared me for a career in data science."
+    ],
+    "Build the Story: Arrange the News": [
