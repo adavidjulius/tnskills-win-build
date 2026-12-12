@@ -1,0 +1,7 @@
+            password=args.password,
+            cdp_url=args.cdp_url,
+        )
+
+
+if __name__ == "__main__":
+    main()
