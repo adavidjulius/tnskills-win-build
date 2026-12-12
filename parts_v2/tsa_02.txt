@@ -40,10 +40,7 @@
                             permissions=["microphone"],
                         )
                         for origin in ASTRA_ORIGINS:
-                            try:
-                                ctx.grant_permissions(["microphone"], origin=origin)
-                            except Exception:
-                                pass
+                            ctx.grant_permissions(["microphone"], origin=origin)
                         return ctx
                     except Exception as exc2:
                         log("WARN", f"Installed chromium retry failed: {exc2}")
