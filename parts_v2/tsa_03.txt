@@ -1,0 +1,201 @@
+    result = page.evaluate("""(skipList) => {
+        const rows = Array.from(document.querySelectorAll('a[href*="/study_area/"]'));
+        if (rows.length === 0) return { status: 'unknown' };
+        let incompleteCount = 0;
+        let fallback = null;
+        for (const el of rows) {
+            const href = el.getAttribute('href') || '';
+            const txt = (el.innerText || '').replace(/\\s+/g, ' ').trim();
+            const isIncomplete = !txt.includes('Done') || txt.includes('Partial Completion') || txt.includes('Activities Incomplete') || txt.includes('In progress');
+            if (isIncomplete) {
+                incompleteCount++;
+                if (!skipList.includes(href)) {
+                    el.scrollIntoView({ behavior: 'instant', block: 'center' });
+                    el.click();
+                    return { status: 'opened', label: txt, href, total: rows.length };
+                }
+                if (!fallback) fallback = { el, href, txt };
+            }
+        }
+        if (incompleteCount === 0) {
+            return { status: 'complete', count: rows.length };
+        }
+        return { status: 'skipped_only', count: rows.length, incompleteCount };
+    }""", skip_list)
+    if result.get("status") == "opened":
+        log("ACTION", f"Opening incomplete submodule: {result.get('label')}")
+        page.wait_for_timeout(2000)
+        return "opened", str(result.get("href") or "")
+    if result.get("status") == "complete":
+        log("SUCCESS", f"All {result.get('count')} submodules on Course Overview are already marked Done!")
+        return "complete", ""
+    if result.get("status") == "skipped_only":
+        return "skipped_only", ""
+
+    for btn in page.locator("button:has-text('LEARN'), a:has-text('LEARN')").all():
+        if not btn.is_visible():
+            continue
+        card_txt = btn.evaluate("b => (b.closest('[class*=MuiCard], [class*=MuiPaper]') || b.parentElement.parentElement).innerText")
+        if "Done" not in card_txt or "Partial Completion" in card_txt or "0%" in card_txt:
+            btn.click()
+            page.wait_for_timeout(2000)
+            return "opened", ""
+    return "unknown", ""
+
+
+def handle_common_modals(page: Page) -> bool:
+    """Submit confidence rating modals and close completion / XP celebration dialogs."""
+    dialog = page.locator("[role='dialog']").first
+    if dialog.count() == 0 or not dialog.is_visible():
+        return False
+
+    txt = dialog.inner_text()
+    if "How confident" in txt or "Rate your confidence" in txt or "VERY HIGH" in txt:
+        log("MODAL", "Submitting confidence rating: 5 VERY HIGH")
+        btn = dialog.locator("button:has-text('VERY HIGH'), button:has-text('5')").first
+        if btn.count() > 0:
+            btn.click()
+            page.wait_for_timeout(400)
+        sub = dialog.locator("button:has-text('SUBMIT'), button:has-text('Submit')").first
+        if sub.count() > 0 and sub.is_enabled():
+            sub.click()
+            page.wait_for_timeout(900)
+        return True
+    if "LESSON COMPLETE" in txt or "XP" in txt:
+        log("MODAL", "Closing LESSON COMPLETE / XP dialog")
+        close_btn = dialog.locator("button:has-text('Bring it on'), button:has-text('Keep going'), button:has-text('Yay'), button:has-text('CLOSE'), button:has-text('CONTINUE'), button:has-text('OK')").first
+        if close_btn.count() > 0:
+            close_btn.click()
+            page.wait_for_timeout(600)
+        return True
+    return False
+
+
+def solve_quiz(page: Page, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Solve an Assessment / Quiz page (MCQ, one-word, listening audio_qa, speaking verbal_assessment)."""
+    log("QUIZ", "Solving Assessment / Quiz...")
+    mcqs: dict[str, str] = bank.get("quiz_mcq", {})
+    text_ans: dict[str, str] = bank.get("text_answers", {})
+    speaking_ans: dict[str, str] = bank.get("speaking_answers_under_15s", {})
+
+    for _ in range(45):
+        handle_common_modals(page)
+        body_text = page.locator("body").inner_text()
+        if "Quiz Complete!" in body_text or "YOUR SCORE" in body_text:
+            log("QUIZ", "Quiz complete!")
+            return
+
+        q_text = ""
+        for h in page.locator("h6, h5, p").all():
+            if h.is_visible():
+                ht = h.inner_text().strip()
+                if ht.startswith("Question "):
+                    q_text = ht
+                    break
+
+        attempt_btn = page.locator("button:has-text('ATTEMPT QUIZ'), button:has-text('Attempt Quiz')").first
+        if attempt_btn.count() > 0 and attempt_btn.is_visible() and attempt_btn.is_enabled():
+            log("QUIZ", "Clicking ATTEMPT QUIZ...")
+            attempt_btn.click()
+            page.wait_for_timeout(1200)
+            continue
+
+        rec_btn = page.locator("button:has-text('START RECORDING')").first
+        if rec_btn.count() > 0 and rec_btn.is_visible():
+            script = lookup_best_match(q_text, speaking_ans, threshold=0.55) or engine.answer_text(q_text, max_words=24)
+            log("SPEAK", f"Recording <15s voice for: {q_text[:65]}")
+            rec_btn.click()
+            page.wait_for_timeout(600)
+            dur = speak_under_15s(str(script))
+            log("SPEAK", f"Playback finished in {dur}s (<15s); stopping and submitting...")
+            stop_btn = page.locator("button:has-text('STOP RECORDING'), button:has-text('Stop')").first
+            if stop_btn.count() > 0 and stop_btn.is_visible():
+                stop_btn.click()
+                page.wait_for_timeout(600)
+            sub_rec = page.locator("button:has-text('SUBMIT RECORDING')").first
+            if sub_rec.count() > 0 and sub_rec.is_visible():
+                sub_rec.click()
+                for _w in range(30):
+                    page.wait_for_timeout(500)
+                    nxt = page.locator("button:has-text('NEXT')").first
+                    if nxt.count() > 0 and nxt.is_enabled():
+                        break
+        else:
+            visible_inputs = [el for el in page.locator("textarea, input[type='text']").all() if el.is_visible()]
+            visible_radios = [el for el in page.locator("input[type='radio']").all() if el.is_visible()]
+
+            if visible_inputs:
+                audio_el = page.locator("audio").first
+                audio_src = audio_el.get_attribute("src") if audio_el.count() > 0 else None
+                ans = lookup_best_match(q_text, text_ans, threshold=0.60) or engine.answer_text(q_text, audio_url=audio_src)
+                log("QUIZ_TEXT", f"{q_text[:55]} -> {str(ans)[:45]}")
+                visible_inputs[0].fill(str(ans))
+                sub_ans = page.locator("button:has-text('SUBMIT ANSWER'), button:has-text('Submit Answer')").first
+                if sub_ans.count() > 0 and sub_ans.is_enabled():
+                    sub_ans.click()
+                    page.wait_for_timeout(1200)
+            elif visible_radios:
+                opt_labels = [
+                    (r, r.evaluate("el => (el.closest('label') || el.parentElement).innerText.trim()"))
+                    for r in visible_radios
+                ]
+                options = [lbl for _, lbl in opt_labels]
+                ans = lookup_best_match(q_text, mcqs, threshold=0.60)
+                chosen_radio = None
+                if ans:
+                    norm_ans = normalize_text(str(ans))
+                    for r, lbl in opt_labels:
+                        if normalize_text(lbl) == norm_ans or norm_ans in normalize_text(lbl):
+                            chosen_radio = r
+                            break
+                if chosen_radio is None:
+                    picked = engine.choose_mcq(q_text, options)
+                    for r, lbl in opt_labels:
+                        if normalize_text(lbl) == normalize_text(picked):
+                            chosen_radio = r
+                            break
+                if chosen_radio is not None:
+                    log("QUIZ_MCQ", f"{q_text[:55]} -> selected option")
+                    chosen_radio.click()
+                    page.wait_for_timeout(250)
+
+        submit_quiz_btn = page.locator("button").filter(has_text=re.compile(r"^(SUBMIT|SUBMIT QUIZ|FINISH QUIZ)$")).first
+        if submit_quiz_btn.count() > 0 and submit_quiz_btn.is_visible() and submit_quiz_btn.is_enabled():
+            log("QUIZ", "Submitting Quiz...")
+            submit_quiz_btn.click()
+            for _w in range(20):
+                page.wait_for_timeout(500)
+                btxt = page.locator("body").inner_text()
+                if "Quiz Complete!" in btxt or "YOUR SCORE" in btxt:
+                    log("QUIZ", "Quiz complete!")
+                    return
+            return
+
+        next_q_btn = page.locator("button").filter(has_text=re.compile(r"^NEXT$")).first
+        if next_q_btn.count() > 0 and next_q_btn.is_visible() and next_q_btn.is_enabled():
+            next_q_btn.click()
+            page.wait_for_timeout(450)
+        else:
+            time.sleep(0.8)
+
+
+def solve_dls(page: Page, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Complete a Dynamic Learning Simulation (DLS) page across all 16 scenarios."""
+    log("DLS", "Running Dynamic Learning Simulation...")
+    choices = [normalize_text(c) for c in bank.get("dls_choices", [])]
+    skip_btns = {"BACK", "PREVIOUS", "NEXT", "NEXT SUBMODULE", "PREVIOUS MODULE", "NEXT MODULE", "ENGLISH", "COLLAPSE SIDEBAR"}
+    body_init = page.locator("body").inner_text()
+    if "\nCompleted\n" in body_init:
+        log("DLS", "Dynamic Learning Simulation already Completed.")
+        return
+
+    for _ in range(20):
+        handle_common_modals(page)
+        txt = page.locator("body").inner_text()
+        if "\nCompleted\n" in txt or "Ending:" in txt:
+            end_btn = page.locator("button:has-text('End the scenario')").first
+            if end_btn.count() > 0 and end_btn.is_visible():
+                end_btn.click()
+                page.wait_for_timeout(500)
+            break
+        btns = [
