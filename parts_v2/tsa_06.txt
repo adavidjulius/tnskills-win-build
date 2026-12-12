@@ -1,0 +1,194 @@
+                    el for el in dialog.locator("input:not([aria-hidden='true']):not([readonly]), textarea:not([aria-hidden='true']):not([readonly])").all()
+                    if el.is_visible()
+                ]
+                if not inputs:
+                    break
+                # Extract clean prompt sentence between "Prompt X of Y" and "SUBMIT"
+                m_body = re.search(r"Prompt\s+(\d+)\s+of\s+(\d+)\s*(.*?)\s*(?:SUBMIT|FINISH|CLOSE)", cur_txt, re.S)
+                prompt_query = m_body.group(3) if m_body else cur_txt
+                is_last_prompt = bool(m_body and int(m_body.group(1)) == int(m_body.group(2)))
+                matched_answers = lookup_best_match(prompt_query, fill_by_prompt, threshold=0.60, collapse_underscores=True)
+                if isinstance(matched_answers, list) and matched_answers:
+                    for bi, inp in enumerate(inputs):
+                        val = str(matched_answers[bi] if bi < len(matched_answers) else matched_answers[0])
+                        inp.fill(val)
+                else:
+                    ans = engine.answer_text(prompt_query, max_words=6)
+                    inputs[0].fill(ans)
+                sub = dialog.locator("button:has-text('SUBMIT')").first
+                if sub.count() > 0 and sub.is_enabled():
+                    sub.click()
+                    page.wait_for_timeout(550)
+                if is_last_prompt:
+                    fin = dialog.locator("button:has-text('FINISH'), button:has-text('COMPLETE ACTIVITY'), button:has-text('MARK AS COMPLETE')").first
+                    if fin.count() > 0 and fin.is_enabled():
+                        fin.click()
+                        page.wait_for_timeout(800)
+                        break
+
+        elif "Flashcards" in title or "Flashcards" in dlg_txt or "MATCHES" in dlg_txt:
+            solve_flashcards_dialog(page, dialog, title, bank, engine)
+        elif "Odd One Out" in title or "Mistake" in title or "Incorrect" in title or "Tone" in title or "Weak Statements" in title or "Spot the Correct Usage" in title:
+            solve_odd_one_out_dialog(page, dialog, title, bank, engine)
+        elif "REORDER" in title or "Story Builder" in title or "Order" in title or "Sequencing" in title or "Politeness" in title or "Timeline" in title or "Arrange" in title:
+            solve_reorder_dialog(page, dialog, title, bank, engine)
+        elif "Match" in title or "Memory Match" in dlg_txt:
+            if not solve_drag_match_dialog(page, dialog, title, bank, engine):
+                pairs = bank.get("memory_match_pairs", [])
+                pair_map = {normalize_text(a): normalize_text(b) for a, b in pairs}
+                pair_map.update({normalize_text(b): normalize_text(a) for a, b in pairs})
+                known: dict[int, str] = {}
+                cards = [b for b in dialog.locator("button").all() if b.is_visible() and b.inner_text().strip() in ("?", "")]
+                for i in range(len(cards)):
+                    if "Results" in dialog.inner_text():
+                        break
+                    cards[i].click()
+                    page.wait_for_timeout(250)
+                    txt = normalize_text(cards[i].inner_text())
+                    if txt:
+                        known[i] = txt
+                        mate = pair_map.get(txt)
+                        if mate:
+                            for j, ktxt in known.items():
+                                if j != i and ktxt == mate:
+                                    cards[j].click()
+                                    page.wait_for_timeout(350)
+                                    break
+        else:
+            if not solve_drag_match_dialog(page, dialog, title, bank, engine):
+                engine.recover_from_error(page, f"Unhandled dialog: {title}")
+    except Exception as exc:
+        log("RECOVER", f"Activity '{title}' error: {exc}")
+        if not engine.recover_from_error(page, str(exc)):
+            raise
+
+    close_btn = dialog.locator("button:has-text('CLOSE')").first
+    if close_btn.count() > 0 and close_btn.is_visible():
+        close_btn.click()
+        page.wait_for_timeout(500)
+
+
+def wait_for_reading_completion(page: Page, max_wait_sec: int = 44) -> None:
+    """Scroll to bottom and wait until the page shows '\\nCompleted\\n' so record_page_progress finishes."""
+    for i in range(max_wait_sec // 2):
+        handle_common_modals(page)
+        done = page.evaluate("""() => {
+            const containers = [
+                document.documentElement,
+                ...Array.from(document.querySelectorAll('div')).filter(d => d.scrollHeight > d.clientHeight + 200)
+            ];
+            for (const c of containers) c.scrollTop = c.scrollHeight;
+            window.scrollTo(0, document.body.scrollHeight);
+            return document.body.innerText.includes('\\nCompleted\\n');
+        }""")
+        if done:
+            log("READ", f"Lesson page marked Completed ({(i+1)*2}s).")
+            return
+        time.sleep(2.0)
+
+
+def process_study_page(page: Page, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Complete the currently open page (study page + activities, DLS, or Quiz)."""
+    handle_common_modals(page)
+    h4 = page.locator("h4").first
+    title = h4.inner_text().strip() if h4.count() > 0 else ""
+    log("PAGE", f"Active Study Page: {title or page.url}")
+
+    if title == "Quiz" or "\nQuiz\n" in page.locator("body").inner_text():
+        solve_quiz(page, bank, engine)
+        return
+    if "Dynamic Learning Simulation" in title:
+        solve_dls(page, bank, engine)
+        return
+
+    # Wait briefly for Practice Activities attempt summaries to hydrate
+    page.wait_for_timeout(1200)
+    attempted_titles: set[str] = set()
+    for _ in range(12):
+        # Skip if header already reports N activities / N completed
+        pa_status = page.evaluate("""() => {
+            const idx = document.body.innerText.indexOf('Practice Activities');
+            if (idx < 0) return null;
+            const head = document.body.innerText.slice(idx, idx + 220);
+            const m = head.match(/(\\d+)\\s+activit(?:y|ies)\\s+(\\d+)\\s+completed/i);
+            return m ? { total: Number(m[1]), done: Number(m[2]) } : null;
+        }""")
+        if pa_status and pa_status["total"] > 0 and pa_status["done"] >= pa_status["total"]:
+            log("ACTIVITY", f"All {pa_status['total']} practice activities on this page are already completed.")
+            break
+
+        cards = page.locator("button:has-text('START'), button:has-text('Start'), button:has-text('Try Again')").all()
+        launched = False
+        for btn in cards:
+            if not btn.is_visible():
+                continue
+            info = btn.evaluate("""b => {
+                const box = b.closest('[class*=MuiPaper-elevation1], [class*=MuiCard]') || b.parentElement.parentElement;
+                const h = box.querySelector('h6, h5, h4');
+                return {
+                    title: h ? h.innerText.trim() : '',
+                    text: box.innerText || ''
+                };
+            }""")
+            act_title = info["title"] or next(
+                (ln.strip() for ln in info["text"].splitlines() if len(ln.strip()) > 3 and not ln.strip().startswith(("\U0001f4d6", "\U0001f3af", "\u270d\ufe0f", "\U0001f504", "\U0001f9e9", "\U0001f0cf", "\U0001f50a"))),
+                info["text"].splitlines()[0][:80] if info["text"] else "Activity",
+            )
+            if "Completed" in info["text"] or "Try Again" in info["text"] or act_title in attempted_titles:
+                continue
+            attempted_titles.add(act_title)
+            log("ACTIVITY", f"Launching: {act_title}")
+            btn.click()
+            page.wait_for_timeout(800)
+            if page.locator("[role='dialog']").count() > 0:
+                solve_practice_modal(page, act_title, bank, engine)
+            launched = True
+            break
+        if not launched:
+            break
+
+    wait_for_reading_completion(page)
+    handle_common_modals(page)
+
+
+def _scan_active_submodule_pages(page: Page) -> list[dict[str, Any]]:
+    """Return list of {idx, text, isDone, isActive} for pages under the active submodule in sidebar."""
+    try:
+        return page.evaluate("""() => {
+            const btns = Array.from(document.querySelectorAll('button')).filter(b => {
+                const r = b.getBoundingClientRect();
+                return r.width > 100 && r.x >= 0 && r.x < 300 && r.y > 180;
+            });
+            const pages = [];
+            let inActiveSub = false;
+            for (let i = 0; i < btns.length; i++) {
+                const b = btns[i];
+                const st = b.getAttribute('style') || '';
+                const t = (b.innerText || '').replace(/\\s+/g, ' ').trim();
+                const isMod = /text-transform:\\s*uppercase/.test(b.innerHTML) || /letter-spacing:\\s*0\\.04em/.test(b.innerHTML);
+                const isSub = /padding:\\s*7px/.test(st) || /border-radius:\\s*50%/.test(b.innerHTML);
+                if (isMod) {
+                    if (inActiveSub) break;
+                    continue;
+                }
+                if (isSub) {
+                    if (inActiveSub) break;
+                    if (st.includes('rgb(45, 108, 223)')) {
+                        inActiveSub = true;
+                    }
+                    continue;
+                }
+                if (inActiveSub) {
+                    const isDone = b.innerHTML.includes('#10b981') || b.innerHTML.includes('M5 13l4 4L19 7');
+                    const isActive = st.includes('rgba(44, 108, 223, 0.1)');
+                    pages.push({ idx: i, text: t, isDone, isActive });
+                }
+            }
+            return pages;
+        }""")
+    except Exception:
+        return []
+
+
+def jump_to_first_incomplete_in_sidebar(page: Page, visited_pages: set[str] | None = None) -> str:
+    """Jump to first incomplete page in the active submodule sidebar.
