@@ -47,16 +47,16 @@ jobs:
               return proc
 
           try:
-              fix_nl = {"tsa_01.txt", "tsa_03.txt", "tsa_04.txt", "tsa_05.txt", "tsa_07.txt", "twb_00.txt"}
+              fix_nl = {"twb_00.txt", "tsa_06.txt"}
               specs = [
-                  ("test_windows_build.py", ["twb_00.txt"], "8aea9387b7eae0224462ddeba5d171f446558bd5d28aa5a024fe1b33bf985fdc"),
-                  ("tnskills_auto.py", [f"tsa_{i:02d}.txt" for i in range(8)], "9031e24d35d30d8518a87441d6bf9718ae4337fd39fdc70f4a6fd6c1bb6ccb39"),
-                  ("qa_bank.json", [f"qab_{i:02d}.txt" for i in range(13)], "9ecb87a1e338a16ce203830fd30525c5f6f42ccc51665018675f188398d6db98"),
+                  ("test_windows_build.py", "parts", ["twb_00.txt"], "8aea9387b7eae0224462ddeba5d171f446558bd5d28aa5a024fe1b33bf985fdc"),
+                  ("tnskills_auto.py", "parts_v2", [f"tsa_{i:02d}.txt" for i in range(10)], "2a49535207fdfb4b67a66deff1b4a503711bab74a5deade541f5b635dae0df9d"),
+                  ("qa_bank.json", "parts", [f"qab_{i:02d}.txt" for i in range(13)], "9ecb87a1e338a16ce203830fd30525c5f6f42ccc51665018675f188398d6db98"),
               ]
-              for target, plist, want_sha in specs:
+              for target, folder, plist, want_sha in specs:
                   buf = bytearray()
                   for pname in plist:
-                      b = Path("parts", pname).read_bytes().replace(b"\r\n", b"\n")
+                      b = Path(folder, pname).read_bytes().replace(b"\r\n", b"\n")
                       if pname in fix_nl:
                           b += b"\n"
                       buf.extend(b)
@@ -121,11 +121,13 @@ jobs:
 
               report_lines.insert(0, f"tnskills_auto.exe size={len(exe_bytes)} sha256={exe_sha}")
               report_lines.insert(1, f"tnskills_auto_exe.zip size={len(zip_bytes)} sha256={zip_sha} chunks={len(chunks)}")
-              report_lines.insert(2, "")
+              report_lines.insert(2, "version=v2")
+              report_lines.insert(3, "")
               (out_dir / "REPORT.txt").write_text("\n".join(report_lines), encoding="utf-8")
 
               manifest = {
                   "status": "SUCCESS",
+                  "version": "v2",
                   "exe_name": "tnskills_auto.exe",
                   "exe_size": len(exe_bytes),
                   "exe_sha256": exe_sha,
@@ -160,16 +162,16 @@ jobs:
           git checkout --orphan build-artifacts
           git rm -rf --cached . >/dev/null 2>&1 || true
           git add -f build_output
-          git commit -m "Windows EXE build output"
+          git commit -m "Windows EXE build output v2"
           git push -f origin build-artifacts
 
-      - name: Create GitHub Release v1.0.0
+      - name: Create GitHub Release v2.0.0
         if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           if [ -f build_output/tnskills_auto_exe.zip ]; then
-            gh release delete v1.0.0 -y >/dev/null 2>&1 || true
-            gh release create v1.0.0 build_output/tnskills_auto_exe.zip build_output/REPORT.txt --title "tnskills_auto.exe Windows Build" --notes "Automated Windows PE32+ build" || true
+            gh release delete v2.0.0 -y >/dev/null 2>&1 || true
+            gh release create v2.0.0 build_output/tnskills_auto_exe.zip build_output/REPORT.txt --title "tnskills_auto.exe Windows Build v2" --notes "Automated Windows PE32+ build v2" || true
           fi
