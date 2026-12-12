@@ -1,0 +1,205 @@
+    def batch_answer_texts(self, context_title: str, questions: list[str], max_words: int = 35) -> list[str]:
+        if not questions:
+            return []
+        ck = f"batch::{normalize_text(context_title)}::{'|'.join(normalize_text(q)[:45] for q in questions)}"
+        res = self._call_json(
+            f'Return JSON {{"answers": ["..."]}} with exactly {len(questions)} concise answers '
+            f"(each under {max_words} words) matching the question order.\n"
+            f"Activity: {context_title}\nQuestions: {json.dumps(questions, ensure_ascii=False)}",
+            cache_key=ck,
+        )
+        if isinstance(res, dict) and isinstance(res.get("answers"), list) and len(res["answers"]) == len(questions):
+            return [str(a).strip() for a in res["answers"]]
+        return [self.answer_text(f"{context_title} -- {q}", max_words=max_words) for q in questions]
+
+    def answer_text(self, prompt_text: str, audio_url: str | None = None, max_words: int | None = None) -> str:
+        ck = f"txt::{normalize_text(prompt_text)[:120]}::{audio_url or ''}"
+        rule = f"Keep it under {max_words} words." if max_words else "Be concise and accurate."
+        res = self._call_json(
+            f'Return JSON {{"answer": "<answer text>"}}. {rule}\nQuestion: {prompt_text}',
+            cache_key=ck,
+            file_url=audio_url,
+        )
+        if isinstance(res, dict) and res.get("answer"):
+            return str(res["answer"]).strip()
+
+        print("\n[UNSEEN QUESTION]", prompt_text, flush=True)
+        if audio_url:
+            print("Audio URL:", audio_url, flush=True)
+        return input("Type answer to submit: ").strip()
+
+    def match_pairs(self, title: str, left_items: list[str], right_items: list[str]) -> list[tuple[str, str]]:
+        ck = f"match::{normalize_text(title)}::{len(left_items)}::{'|'.join(normalize_text(x)[:25] for x in left_items)}"
+        res = self._call_json(
+            'Return JSON {"pairs": [["<left>", "<right>"], ...]} matching every left item to its exact right item.\n'
+            f"Activity: {title}\nLeft: {json.dumps(left_items, ensure_ascii=False)}\n"
+            f"Right: {json.dumps(right_items, ensure_ascii=False)}",
+            cache_key=ck,
+        )
+        if isinstance(res, dict) and isinstance(res.get("pairs"), list):
+            out = [(str(p[0]), str(p[1])) for p in res["pairs"] if isinstance(p, (list, tuple)) and len(p) == 2]
+            if out:
+                return out
+        return []
+
+    def order_items(self, title: str, items: list[str]) -> list[str]:
+        ck = f"order::{normalize_text(title)}::{'|'.join(normalize_text(x)[:25] for x in items)}"
+        res = self._call_json(
+            'Return JSON {"ordered": ["<item1>", ...]} placing all items in the exact logical/chronological order.\n'
+            f"Activity: {title}\nItems: {json.dumps(items, ensure_ascii=False)}",
+            cache_key=ck,
+        )
+        if isinstance(res, dict) and isinstance(res.get("ordered"), list) and res["ordered"]:
+            return [str(x) for x in res["ordered"]]
+        return items
+
+    def pick_odd_items(self, title: str, items: list[str]) -> list[str]:
+        ck = f"odd::{normalize_text(title)}::{'|'.join(normalize_text(x)[:25] for x in items)}"
+        res = self._call_json(
+            'Return JSON {"incorrect": ["<exact item text>", ...]} listing ONLY the incorrect/odd-one-out statements.\n'
+            f"Activity: {title}\nItems: {json.dumps(items, ensure_ascii=False)}",
+            cache_key=ck,
+        )
+        if isinstance(res, dict) and isinstance(res.get("incorrect"), list):
+            return [str(x) for x in res["incorrect"]]
+        return []
+
+    def flashcard_matches(self, front: str, back: str) -> bool:
+        ck = f"flash::{normalize_text(front)[:60]}::{normalize_text(back)[:60]}"
+        res = self._call_json(
+            'Return JSON {"matches": true} or {"matches": false} indicating whether the back correctly matches/answers the front.\n'
+            f"Front: {front}\nBack: {back}",
+            cache_key=ck,
+        )
+        if isinstance(res, dict) and "matches" in res:
+            return bool(res["matches"])
+        ans = input(f"Flashcard Front: {front}\nBack: {back}\nDoes it match? (y/n): ").strip().lower()
+        return ans.startswith("y")
+
+    def recover_from_error(self, page: Page, error_msg: str) -> bool:
+        if not self._client:
+            return False
+        try:
+            snap = page.evaluate("""() => ({
+                url: location.href,
+                text: (document.body.innerText || '').slice(0, 1400),
+                buttons: Array.from(document.querySelectorAll('button')).filter(b => b.offsetParent !== null && !b.disabled).map(b => b.innerText.trim()).filter(Boolean).slice(0, 20)
+            })""")
+            res = self._call_json(
+                'An automation step hit an error. Decide ONE safe UI action to recover. '
+                'Return JSON {"action": "click_button"|"close_dialog"|"scroll_bottom"|"reload"|"none", "button_text": "..."}.\n'
+                f"Error: {error_msg[:300]}\nPage State: {json.dumps(snap, ensure_ascii=False)}"
+            )
+            if not isinstance(res, dict):
+                return False
+            act = res.get("action")
+            if act == "close_dialog":
+                btn = page.locator("[role='dialog'] button:has-text('CLOSE'), [role='dialog'] button:has-text('Cancel')").first
+                if btn.count() > 0:
+                    btn.click()
+                    page.wait_for_timeout(500)
+                    return True
+            elif act == "click_button" and res.get("button_text"):
+                target = str(res["button_text"])
+                btn = page.locator("button").filter(has_text=re.compile(re.escape(target), re.I)).first
+                if btn.count() > 0 and btn.is_visible() and btn.is_enabled():
+                    btn.click()
+                    page.wait_for_timeout(800)
+                    return True
+            elif act == "scroll_bottom":
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                page.wait_for_timeout(800)
+                return True
+            elif act == "reload":
+                page.reload(wait_until="commit", timeout=30000)
+                page.wait_for_timeout(1500)
+                return True
+        except Exception:
+            pass
+        return False
+
+
+def speak_under_15s(text: str) -> float:
+    """Speak text out loud via Windows SAPI male voice or macOS `say`, keeping duration < 15s."""
+    words = text.split()
+    if len(words) > 28:
+        text = " ".join(words[:28]).rstrip(",;:") + "."
+
+    if sys.platform == "darwin":
+        t0 = time.monotonic()
+        subprocess.run(["say", "-r", "185", text], check=False)
+        return round(time.monotonic() - t0, 2)
+
+    escaped = text.replace("'", "''")
+    ps_script = f"""
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$male = $s.GetInstalledVoices() | Where-Object {{ $_.VoiceInfo.Gender -eq 'Male' }} | Select-Object -First 1
+if ($male) {{ $s.SelectVoice($male.VoiceInfo.Name) }}
+$s.Volume = 100
+$ms = New-Object System.IO.MemoryStream
+$s.SetOutputToWaveStream($ms)
+$s.Speak('{escaped}')
+$sec = [math]::Round(($ms.Length - 44) / (22050 * 2), 2)
+$ms.Dispose()
+if ($sec -gt 13.5) {{ $s.Rate = 2 }} elseif ($sec -gt 12.0) {{ $s.Rate = 1 }}
+$s.SetOutputToDefaultAudioDevice()
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$s.Speak('{escaped}')
+$sw.Stop()
+$s.Dispose()
+Write-Output ([math]::Round($sw.Elapsed.TotalSeconds, 2))
+"""
+    res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], capture_output=True, text=True, check=False)
+    try:
+        return float(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        return 0.0
+
+
+def install_playwright_chromium() -> None:
+    """Install Playwright Chromium using Playwright's bundled driver (works inside frozen .exe)."""
+    driver_exec = compute_driver_executable()
+    cmd = list(driver_exec) if isinstance(driver_exec, (tuple, list)) else [str(driver_exec)]
+    log("SETUP", "Installing Playwright Chromium browser (one-time setup)...")
+    subprocess.run([*cmd, "install", "chromium"], check=True)
+
+
+def resolve_cdp_url(cdp_url: str) -> str:
+    """Resolve 'auto' CDP URL from Chrome's DevToolsActivePort file if present."""
+    if cdp_url != "auto":
+        return cdp_url
+    candidates = [
+        Path.home() / "Library/Application Support/Google/Chrome/DevToolsActivePort",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/User Data/DevToolsActivePort",
+        Path.home() / ".config/google-chrome/DevToolsActivePort",
+    ]
+    for p in candidates:
+        if p.exists():
+            lines = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if lines and lines[0].isdigit():
+                if len(lines) >= 2 and lines[1].startswith("/"):
+                    return f"ws://127.0.0.1:{lines[0]}{lines[1]}"
+                return f"http://127.0.0.1:{lines[0]}"
+    return "http://127.0.0.1:9222"
+
+
+def launch_browser_context(pw: Any, headless: bool = False, cdp_url: str = "") -> BrowserContext:
+    """Attach via CDP if requested, or launch resilient persistent Chrome/Edge/Chromium context."""
+    if cdp_url:
+        resolved = resolve_cdp_url(cdp_url)
+        log("BROWSER", f"Connecting to existing Chrome via CDP: {resolved} ...")
+        browser = pw.chromium.connect_over_cdp(resolved)
+        ctx = browser.contexts[0]
+        for origin in ASTRA_ORIGINS:
+            try:
+                ctx.grant_permissions(["microphone"], origin=origin)
+            except Exception:
+                pass
+        log("BROWSER", "Connected via CDP successfully.")
+        return ctx
+
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    launch_args = [
+        "--use-fake-ui-for-media-stream",
+        "--disable-blink-features=AutomationControlled",
