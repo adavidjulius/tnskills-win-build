@@ -1,0 +1,202 @@
+            };
+            for (let i = 0; i < targetOrder.length; i++) {
+                const targetText = norm(targetOrder[i]);
+                for (let tries = 0; tries < 5; tries++) {
+                    const lis = Array.from(dlg.querySelectorAll('li[draggable="true"], li')).filter(li => li.innerText.trim().length > 0);
+                    const curIdx = lis.findIndex(li => norm(li.innerText) === targetText || norm(li.innerText).includes(targetText.slice(0, 35)));
+                    if (curIdx === -1 || curIdx === i) break;
+                    dragMove(lis[curIdx], lis[i]);
+                    await sleep(120);
+                }
+            }
+        }""", target_seq)
+        page.wait_for_timeout(400)
+
+    sub = dialog.locator("button:has-text('SUBMIT ORDER'), button:has-text('SUBMIT'), button:has-text('CHECK')").first
+    if sub.count() > 0 and sub.is_visible() and sub.is_enabled():
+        sub.click()
+        page.wait_for_timeout(1000)
+    return True
+
+
+def solve_odd_one_out_dialog(page: Page, dialog: Locator, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> bool:
+    """Solve all 6 Odd One Out activities via qa_bank lookup (drag-to-remove, minus button, or click-to-remove)."""
+    odd_bank: dict[str, list[str]] = bank.get("odd_one_out", {})
+    wrong_items = lookup_best_match(title, odd_bank, threshold=0.65)
+
+    rfd_draggables = dialog.locator("[data-rfd-draggable-id]")
+    html5_draggables = dialog.locator("[draggable='true']")
+
+    if rfd_draggables.count() > 0:
+        items = [rfd_draggables.nth(i).inner_text().strip() for i in range(rfd_draggables.count())]
+        if not wrong_items:
+            wrong_items = engine.pick_odd_items(title, items)
+        dropzone = dialog.locator("[data-rfd-droppable-id]").last
+        for wrong_txt in wrong_items:
+            nw = normalize_text(wrong_txt)
+            for i in range(rfd_draggables.count()):
+                cand = rfd_draggables.nth(i)
+                if nw in normalize_text(cand.inner_text()):
+                    if dropzone.count() > 0:
+                        perform_drag(page, cand, dropzone)
+                    break
+    elif html5_draggables.count() > 0:
+        items = [html5_draggables.nth(i).inner_text().strip() for i in range(html5_draggables.count())]
+        if not wrong_items:
+            wrong_items = engine.pick_odd_items(title, items)
+        # Locate the drop box by "Drag items here to remove them" or the container under "Removed Items"
+        drop_hint = dialog.locator("text=Drag items here to remove them").first
+        drop_box = None
+        if drop_hint.count() > 0 and drop_hint.is_visible():
+            drop_box = drop_hint.evaluate("""el => {
+                let cur = el;
+                const dlg = el.closest('[role="dialog"]');
+                while (cur && cur !== dlg) {
+                    const r = cur.getBoundingClientRect();
+                    if (r.height > 120 && r.width > 180) {
+                        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+                    }
+                    cur = cur.parentElement;
+                }
+                const r = el.getBoundingClientRect();
+                return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+            }""")
+        for wrong_txt in wrong_items:
+            nw = normalize_text(wrong_txt)
+            # Only look in the left column (items not yet moved) or match by normalized text
+            matched_card = None
+            for i in range(html5_draggables.count()):
+                cand = html5_draggables.nth(i)
+                nt = normalize_text(cand.inner_text())
+                if nt == nw or nw in nt or nt in nw:
+                    matched_card = cand
+                    break
+            if matched_card is None:
+                continue
+            m_before = re.search(r"Removed Items\s*\((\d+)\)", dialog.inner_text())
+            cnt_before = int(m_before.group(1)) if m_before else -1
+
+            if drop_box:
+                try:
+                    matched_card.scroll_into_view_if_needed(timeout=2000)
+                    sb = matched_card.bounding_box()
+                    if sb:
+                        page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
+                        page.wait_for_timeout(60)
+                        page.mouse.down()
+                        page.wait_for_timeout(100)
+                        page.mouse.move(drop_box["x"], drop_box["y"], steps=16)
+                        page.wait_for_timeout(120)
+                        page.mouse.up()
+                        page.wait_for_timeout(250)
+                except Exception:
+                    pass
+
+            m_after = re.search(r"Removed Items\s*\((\d+)\)", dialog.inner_text())
+            cnt_after = int(m_after.group(1)) if m_after else -1
+            if cnt_before >= 0 and cnt_after <= cnt_before:
+                # Fallback: click the inline (-) button on the card still in the left list
+                for i in range(html5_draggables.count()):
+                    cand = html5_draggables.nth(i)
+                    nt = normalize_text(cand.inner_text())
+                    if nt == nw or nw in nt or nt in nw:
+                        minus_btn = cand.locator("button").first
+                        if minus_btn.count() > 0 and minus_btn.is_visible():
+                            minus_btn.click()
+                            page.wait_for_timeout(250)
+                        break
+    else:
+        if not wrong_items:
+            raw_items = [
+                el.inner_text().strip()
+                for el in dialog.locator("[role='button'], button").all()
+                if el.is_visible() and el.inner_text().strip() not in ("CANCEL", "SUBMIT ANSWER", "CLOSE", "TRY AGAIN")
+            ]
+            wrong_items = engine.pick_odd_items(title, raw_items)
+        for wrong_txt in wrong_items:
+            nw = normalize_text(wrong_txt)
+            clicked = page.evaluate("""(targetNorm) => {
+                const norm = (s) => (s || '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\\s+/g, ' ').trim().toLowerCase();
+                const dlg = document.querySelector('[role="dialog"]');
+                if (!dlg) return false;
+                const els = Array.from(dlg.querySelectorAll('[role="button"], button, li, div'));
+                const match = els.find(el => norm(el.innerText) === targetNorm);
+                if (!match) return false;
+                const innerBtn = match.querySelector('button');
+                (innerBtn || match).click();
+                return true;
+            }""", nw)
+            if clicked:
+                page.wait_for_timeout(150)
+
+    sub = dialog.locator("button:has-text('SUBMIT ANSWER'), button:has-text('SUBMIT')").first
+    if sub.count() > 0 and sub.is_visible() and sub.is_enabled():
+        sub.click()
+        page.wait_for_timeout(1000)
+    return True
+
+
+def solve_flashcards_dialog(page: Page, dialog: Locator, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> bool:
+    """Solve both Flashcards challenges using qa_bank first, then Gemini fallback."""
+    flash_bank = bank.get("flashcards", {})
+    cards_list = lookup_best_match(title, flash_bank, threshold=0.60) or [
+        c for cl in flash_bank.values() for c in cl
+    ]
+
+    for _ in range(25):
+        dlg_txt = dialog.inner_text()
+        if "Results" in dlg_txt or "Completed" in dlg_txt:
+            return True
+        front = dlg_txt
+        flip = dialog.locator("text=Click to reveal answer").last
+        if flip.count() > 0 and flip.is_visible():
+            try:
+                flip.click(timeout=5000)
+                page.wait_for_timeout(350)
+            except PlaywrightError:
+                if "Results" in dialog.inner_text() or "Completed" in dialog.inner_text():
+                    return True
+        back = dialog.inner_text()
+        if "Results" in back or "Completed" in back:
+            return True
+        matches_btn = dialog.locator("button").filter(has_text=re.compile(r"^MATCHES$", re.I)).first
+        doesnt_btn = dialog.locator("button").filter(has_text=re.compile(r"DOESN'T MATCH", re.I)).first
+        if matches_btn.count() == 0 or doesnt_btn.count() == 0:
+            return False
+
+        expected = None
+        nf, nb = normalize_text(front), normalize_text(back)
+        for c in cards_list:
+            cf = normalize_text(c.get("front", ""))
+            if cf and cf in nf:
+                expected = bool(c.get("expected_match", True))
+                break
+        if expected is None:
+            for c in cards_list:
+                cb = normalize_text(c.get("back", ""))
+                if cb and cb in nb:
+                    expected = bool(c.get("expected_match", True))
+                    break
+        if expected is None:
+            expected = engine.flashcard_matches(front, back)
+        target_btn = matches_btn if expected else doesnt_btn
+        try:
+            target_btn.click(timeout=5000)
+        except PlaywrightError:
+            cur_txt = dialog.inner_text()
+            if "Results" in cur_txt or "Completed" in cur_txt:
+                return True
+            try:
+                target_btn.evaluate("el => el.click()")
+            except Exception:
+                pass
+        page.wait_for_timeout(450)
+    return True
+
+
+def solve_practice_modal(page: Page, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Handle any open Practice Activity dialog autonomously with full Modules 1-10 qa_bank."""
+    dialog = page.locator("[role='dialog']").first
+    text_ans: dict[str, str] = bank.get("text_answers", {})
+    read_smart_by_title: dict[str, list[str]] = bank.get("read_smart_by_title", {})
+    fill_by_prompt: dict[str, list[str]] = bank.get("fill_in_blanks_by_prompt", {})
