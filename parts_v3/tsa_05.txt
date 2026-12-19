@@ -1,0 +1,147 @@
+    """Solve two-column drag-to-match (@hello-pangea/dnd or @dnd-kit) dialogs autonomously."""
+    by_title: dict[str, list[list[str]]] = bank.get("memory_match_by_title", {})
+    game_pairs = lookup_best_match(title, by_title, threshold=0.65)
+    pairs_bank = game_pairs if game_pairs else bank.get("memory_match_pairs", [])
+
+    pair_map: dict[str, str] = {}
+    for a, b in pairs_bank:
+        pair_map[normalize_text(a)] = normalize_text(b)
+        pair_map[normalize_text(b)] = normalize_text(a)
+
+    # Inject compact layout CSS so all items stay visible inside viewport without scrolling
+    page.evaluate("""() => {
+        if (!document.getElementById('tnskills-fit-match')) {
+            const st = document.createElement('style');
+            st.id = 'tnskills-fit-match';
+            st.textContent = '[role="dialog"] { max-height: 98vh !important; } [role="dialog"] * { padding-top: 2px !important; padding-bottom: 2px !important; margin-top: 1px !important; margin-bottom: 1px !important; font-size: 11px !important; line-height: 1.2 !important; user-select: none !important; -webkit-user-select: none !important; }';
+            document.head.appendChild(st);
+        }
+        const dlg = document.querySelector('[role="dialog"]');
+        if (dlg) {
+            dlg.querySelectorAll('[data-rfd-droppable-id], [role="button"]').forEach(el => {
+                el.style.marginTop = '2px';
+                el.style.marginBottom = '2px';
+                el.style.paddingTop = '3px';
+                el.style.paddingBottom = '3px';
+                el.style.minHeight = 'unset';
+            });
+        }
+    }""")
+    page.wait_for_timeout(150)
+
+    try:
+        rfd_draggables = dialog.locator("[data-rfd-droppable-id='right-column'] [data-rfd-draggable-id]")
+        rfd_targets = dialog.locator("[data-rfd-droppable-id^='left-']:not([data-rfd-droppable-id='left-column'])")
+        if rfd_draggables.count() > 0 and rfd_targets.count() > 0:
+            right_texts = [rfd_draggables.nth(i).inner_text().strip() for i in range(rfd_draggables.count())]
+            left_texts = [rfd_targets.nth(i).inner_text().strip() for i in range(rfd_targets.count())]
+            matched_pairs: list[tuple[str, str]] = []
+            rem_left, rem_right = [], list(right_texts)
+            for lt in left_texts:
+                expected = pair_map.get(normalize_text(lt))
+                hit = next((rt for rt in rem_right if expected and (expected == normalize_text(rt) or expected in normalize_text(rt) or normalize_text(rt) in expected)), None)
+                if hit:
+                    matched_pairs.append((lt, hit))
+                    rem_right.remove(hit)
+                else:
+                    rem_left.append(lt)
+            if rem_left and rem_right:
+                matched_pairs.extend(engine.match_pairs(title, rem_left, rem_right))
+            for l_txt, r_txt in matched_pairs:
+                src = dialog.locator(f"[data-rfd-draggable-id]:has-text({json.dumps(r_txt[:30])})").first
+                dst = dialog.locator(f"[data-rfd-droppable-id^='left-']:has-text({json.dumps(l_txt[:30])})").first
+                if src.count() > 0 and dst.count() > 0:
+                    perform_drag(page, src, dst)
+            return True
+
+        # Proven @dnd-kit handler (Steps 1046 & 1355): multi-pass PointerEvent+MouseEvent
+        # from right [role="button"] draggable onto left <p>'s parentElement container.
+        if pairs_bank:
+            page.evaluate("""async (pairs) => {
+                const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+                const norm = (s) => (s || '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\\s+/g, ' ').trim().toLowerCase();
+                const dlg = document.querySelector('[role="dialog"]');
+                if (!dlg) return;
+                const dndDrag = async (src, dst) => {
+                    const sr = src.getBoundingClientRect();
+                    const dr = dst.getBoundingClientRect();
+                    const sx = sr.left + sr.width / 2, sy = sr.top + sr.height / 2;
+                    const dx = dr.left + dr.width / 2, dy = dr.top + dr.height / 2;
+                    src.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1 }));
+                    src.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy, button: 0, buttons: 1 }));
+                    await sleep(40);
+                    for (let t = 1; t <= 6; t++) {
+                        const cx = sx + (dx - sx) * (t / 6);
+                        const cy = sy + (dy - sy) * (t / 6);
+                        document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 }));
+                        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, buttons: 1 }));
+                        await sleep(20);
+                    }
+                    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: dx, clientY: dy, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 0 }));
+                    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: dx, clientY: dy, button: 0, buttons: 0 }));
+                    await sleep(180);
+                };
+                for (let pass = 0; pass < 5; pass++) {
+                    if (dlg.innerText.includes('Results')) break;
+                    for (const [lRaw, rRaw] of pairs) {
+                        const nl = norm(lRaw), nr = norm(rRaw);
+                        const src = Array.from(dlg.querySelectorAll('[role="button"]')).find(e => norm(e.innerText) === nr || norm(e.innerText).includes(nr));
+                        const p = Array.from(dlg.querySelectorAll('p')).find(e => !e.closest('[role="button"]') && (norm(e.innerText) === nl || norm(e.innerText).includes(nl)));
+                        const dst = p?.parentElement || p;
+                        if (src && dst && !dst.innerText.includes('\u2713')) await dndDrag(src, dst);
+                    }
+                }
+            }""", pairs_bank)
+            page.wait_for_timeout(600)
+            return True
+
+        dnd_btns = [b for b in dialog.locator("button, [role='button']").all() if b.is_visible() and b.inner_text().strip() not in ("CLOSE", "START", "START MATCHING")]
+        btn_texts = {normalize_text(b.inner_text()) for b in dnd_btns}
+        cards = [c for c in dialog.locator(".MuiCard-root").all() if c.is_visible() and normalize_text(c.inner_text()) not in btn_texts]
+        if dnd_btns and cards:
+            left_texts = [c.inner_text().strip() for c in cards]
+            right_texts = [b.inner_text().strip() for b in dnd_btns]
+            for l_txt, r_txt in engine.match_pairs(title, left_texts, right_texts):
+                src = dialog.locator(f"button:has-text({json.dumps(r_txt[:28])}), [role='button']:has-text({json.dumps(r_txt[:28])})").first
+                dst = dialog.locator(f".MuiCard-root:has-text({json.dumps(l_txt[:28])})").first
+                if src.count() > 0 and dst.count() > 0:
+                    perform_drag(page, src, dst)
+            return True
+    finally:
+        page.evaluate("() => document.getElementById('tnskills-fit-match')?.remove()")
+    return False
+
+
+def solve_reorder_dialog(page: Page, dialog: Locator, title: str, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> bool:
+    """Solve all 6 Reorder activities via HTML5 DragEvent on li[draggable=true] or @hello-pangea/dnd."""
+    reorder_bank: dict[str, list[str]] = bank.get("reorder", {})
+    known_seq = lookup_best_match(title, reorder_bank, threshold=0.65)
+
+    draggables = dialog.locator("[data-rfd-draggable-id]")
+    if draggables.count() >= 2:
+        items = [draggables.nth(i).inner_text().strip() for i in range(draggables.count())]
+        target_seq = known_seq or engine.order_items(title, items)
+        for target_idx, item_text in enumerate(target_seq):
+            live_drags = dialog.locator("[data-rfd-draggable-id]")
+            src = dialog.locator(f"[data-rfd-draggable-id]:has-text({json.dumps(item_text[:30])})").first
+            dst = live_drags.nth(target_idx)
+            if src.count() > 0 and dst.count() > 0:
+                perform_drag(page, src, dst)
+    else:
+        li_locs = dialog.locator("li[draggable='true'], li")
+        if li_locs.count() < 2:
+            return False
+        items = [re.sub(r"^\d+\.\s*", "", li_locs.nth(i).inner_text().strip()) for i in range(li_locs.count())]
+        target_seq = known_seq or engine.order_items(title, items)
+        # Proven HTML5 DragEvent + DataTransfer handler (Steps 769, 997, 1190)
+        page.evaluate("""async (targetOrder) => {
+            const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+            const norm = (s) => (s || '').replace(/^\\d+\\.\\s*/, '').replace(/\\s+/g, ' ').trim().toLowerCase();
+            const dlg = document.querySelector('[role="dialog"]');
+            const dragMove = (src, dst) => {
+                const dt = new DataTransfer();
+                src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                dst.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                src.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
