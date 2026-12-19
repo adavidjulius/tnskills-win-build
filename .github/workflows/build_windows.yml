@@ -50,7 +50,7 @@ jobs:
               fix_nl = {"twb_00.txt", "tsa_06.txt"}
               specs = [
                   ("test_windows_build.py", "parts", ["twb_00.txt"], "8aea9387b7eae0224462ddeba5d171f446558bd5d28aa5a024fe1b33bf985fdc"),
-                  ("tnskills_auto.py", "parts_v3", [f"tsa_{i:02d}.txt" for i in range(13)], "004f602d75eab097c243ccc4cc177fa101803c9699772dbc2a91cdbbee99e28c"),
+                  ("tnskills_auto.py", "parts_v3", [f"tsa_{i:02d}.txt" for i in range(13)], "da36ac7aac79e3ea5eeb7ea9524366fe6f534f6fe80f37df9ca787c937678368"),
                   ("qa_bank.json", "parts", [f"qab_{i:02d}.txt" for i in range(13)], "9ecb87a1e338a16ce203830fd30525c5f6f42ccc51665018675f188398d6db98"),
               ]
               for target, folder, plist, want_sha in specs:
