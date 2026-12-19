@@ -1,0 +1,251 @@
+"""Automated TNskills (Naan Mudhalvan / astra-xr) course runner -- ALL Modules 1-10.
+
+Built on the resilient state-machine architecture of TNskills Auto-Runner:
+- Live flushed terminal status logs + heartbeat on every wait/navigation step.
+- Fast commit-based navigation with retries & ignore_https_errors for slow portals.
+- Self-healing & respawning: survives manual page reloads (F5), tab switches,
+  closed tabs, and closed/crashed browser windows by respawning and re-syncing state.
+- Optional --cdp-url attachment to an already-open Chrome session (or auto-launch).
+- Login flow: https://www.skilldevelopment.tn.gov.in/?logout=true ->
+  portal.skilldevelopment.tn.gov.in/students/dashboard -> /mandatory/courses -> Watch ->
+  learn.astra-xr.com/login?token=... -> Course Overview -> /study_area/...
+- Complete built-in qa_bank.json covering ALL 10 Modules (Pre-test, Modules 1-8,
+  Wrap-up, Final Assessment -- 18 submodules, 66 pages, 60 practice activities,
+  16 Dynamic Learning Simulations, 138 quiz questions) -- NO Gemini API key needed!
+- Optional FreeTierGeminiEngine fallback for any unseen questions or error recovery.
+- Cross-platform <15s speaking synthesis (Windows SAPI PowerShell + macOS `say`).
+- Supports MCQs, One-Word, Fill-in-the-Blanks (all 12), Read Smart / Hear Me Out
+  (all 24), DLS (all 16), Memory Match (all 10), Reorder (all 6 via @dnd-kit &
+  @hello-pangea/dnd), Odd One Out (all 6), Flashcards (both), Listening, & Speaking.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from playwright._impl._driver import compute_driver_executable
+from playwright.sync_api import BrowserContext, Error as PlaywrightError, Locator, Page, sync_playwright
+
+BASE_URL = "https://www.skilldevelopment.tn.gov.in/?logout=true"
+PORTAL_DASHBOARD_HOST = "portal.skilldevelopment.tn.gov.in"
+MANDATORY_COURSES_URL = "https://portal.skilldevelopment.tn.gov.in/mandatory/courses"
+DEFAULT_COURSE_URL = "https://englishlearning.astra-xr.com/courses/9bbb0d34-7e69-48d7-9dfb-d550e177f486"
+ASTRA_ORIGINS = [
+    "https://englishlearning.astra-xr.com",
+    "https://learn.astra-xr.com",
+]
+PROFILE_DIR = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "tnskills_auto_profile"
+CACHE_PATH = PROFILE_DIR / "qa_cache.json"
+LOG_PATH = PROFILE_DIR / "status.log"
+FREE_TIER_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+MIN_API_INTERVAL_SEC = 4.5
+
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+        except Exception:
+            pass
+
+_USE_COLOR = bool(sys.stdout and sys.stdout.isatty() and not os.environ.get("NO_COLOR"))
+if _USE_COLOR and os.name == "nt":
+    try:
+        os.system("")
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleTitleW("TNskills Auto-Runner - Modules 1-10")
+    except Exception:
+        pass
+
+_TAG_COLORS = {
+    "SUCCESS": "\033[92m",
+    "DONE": "\033[92m",
+    "SELF_TEST": "\033[92m",
+    "INIT": "\033[94m",
+    "BROWSER": "\033[94m",
+    "NAV": "\033[36m",
+    "PORTAL": "\033[36m",
+    "SSO": "\033[36m",
+    "API": "\033[96m",
+    "API_ACT": "\033[96m",
+    "API_PAGE": "\033[96m",
+    "QUIZ": "\033[96m",
+    "QUIZ_MCQ": "\033[96m",
+    "QUIZ_TEXT": "\033[96m",
+    "SPEAK": "\033[95m",
+    "SPEAK_TEXT": "\033[95m",
+    "WAIT_LOGIN": "\033[93m",
+    "WARN": "\033[93m",
+    "RECOVER": "\033[93m",
+    "RESPAWN": "\033[93m",
+}
+_RESET = "\033[0m"
+
+
+def print_banner(bank: dict[str, Any]) -> None:
+    """Print a clean cross-platform status banner on startup."""
+    b_top = "+" + "=" * 66 + "+"
+    lines = [
+        b_top,
+        "|  JULIUS TN -- TNskills Auto-Runner (All Modules 1-10)            |",
+        "|  Windows & macOS | Offline Q&A Bank + Direct API + UI Automation |",
+        "+" + "-" * 66 + "+",
+        f"|  MCQs: {len(bank.get('quiz_mcq', {})):<4} | Fill-Blanks: {len(bank.get('fill_in_blanks_by_prompt', {})):<3} | Read Smart: {len(bank.get('read_smart_by_title', {})):<3} | Match: {len(bank.get('memory_match_by_title', {})):<3}    |",
+        f"|  Log : {str(LOG_PATH)[:56]:<56}  |",
+        b_top,
+    ]
+    if _USE_COLOR:
+        print("\033[96m" + "\n".join(lines) + _RESET, flush=True)
+    else:
+        print("\n".join(lines), flush=True)
+
+
+def log(tag: str, message: str) -> None:
+    """Print an immediately flushed timestamped status line and append to status.log."""
+    ts = datetime.now().strftime("%H:%M:%S")
+    plain = f"[{ts}] [{tag}] {message}"
+    if _USE_COLOR:
+        col = _TAG_COLORS.get(tag, "\033[97m")
+        print(f"\033[90m[{ts}]\033[0m {col}[{tag}]{_RESET} {message}", flush=True)
+    else:
+        print(plain, flush=True)
+    try:
+        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        with LOG_PATH.open("a", encoding="utf-8") as lf:
+            lf.write(plain + "\n")
+    except Exception:
+        pass
+
+
+def resource_path(relative_name: str) -> Path:
+    """Resolve local workspace file first, then bundled PyInstaller resource path."""
+    local_candidate = Path(__file__).resolve().parent / relative_name
+    if local_candidate.exists():
+        return local_candidate
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / relative_name
+
+
+def load_qa_bank() -> dict[str, Any]:
+    """Load verified Q&A bank from qa_bank.json."""
+    with resource_path("qa_bank.json").open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def normalize_text(text: str) -> str:
+    """Normalize whitespace, quotes, and punctuation for resilient matching."""
+    cleaned = text.replace("\u2018", "'").replace("\u2019", "'")
+    cleaned = cleaned.replace("\u201c", '"').replace("\u201d", '"').replace("\u00a0", " ")
+    return re.sub(r"\s+", " ", cleaned).strip().lower()
+
+
+def lookup_best_match(
+    query: str, mapping: dict[str, Any], threshold: float = 0.72, collapse_underscores: bool = False
+) -> Any:
+    """Find an exact, substring, or fuzzy match for query inside mapping keys."""
+    if not query or not mapping:
+        return None
+    nq = normalize_text(query)
+    if collapse_underscores:
+        nq = re.sub(r"_+", "_", nq)
+    norm_items = [
+        (re.sub(r"_+", "_", normalize_text(k)) if collapse_underscores else normalize_text(k), v)
+        for k, v in mapping.items()
+    ]
+
+    for nk, v in norm_items:
+        if nk == nq:
+            return v
+    for nk, v in norm_items:
+        if len(nk) >= 12 and (nk in nq or nq in nk):
+            return v
+
+    nq_body = re.sub(r"^(question\s+\d+:|q\d+\.)\s*", "", nq)
+    best_ratio, best_val = 0.0, None
+    for nk, v in norm_items:
+        nk_body = re.sub(r"^(question\s+\d+:|q\d+\.)\s*", "", nk)
+        ratio = difflib.SequenceMatcher(None, nq_body, nk_body).ratio()
+        if ratio > best_ratio:
+            best_ratio, best_val = ratio, v
+    return best_val if best_ratio >= threshold else None
+
+
+class FreeTierGeminiEngine:
+    """Rate-limited, cached, batching Gemini client with 429 backoff & autonomous recovery."""
+
+    def __init__(self, api_key: str | None = None) -> None:
+        self.api_key = (api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+        self._client = None
+        self._last_call_ts = 0.0
+        self._model_idx = 0
+        self._cache: dict[str, Any] = self._load_cache()
+        if self.api_key:
+            try:
+                from google import genai  # type: ignore
+
+                self._client = genai.Client(api_key=self.api_key)
+                log("GEMINI", "Free-tier engine active (batching + disk cache + 4.5s RPM pacing).")
+            except Exception as exc:
+                log("WARN", f"Could not initialize Gemini client: {exc}")
+
+    def _load_cache(self) -> dict[str, Any]:
+        if CACHE_PATH.exists():
+            try:
+                return json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+            except Exception:
+                return {}
+        return {}
+
+    def _save_cache(self) -> None:
+        try:
+            PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+            CACHE_PATH.write_text(json.dumps(self._cache, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _pace(self) -> None:
+        elapsed = time.monotonic() - self._last_call_ts
+        if elapsed < MIN_API_INTERVAL_SEC:
+            time.sleep(MIN_API_INTERVAL_SEC - elapsed)
+        self._last_call_ts = time.monotonic()
+
+    def _call_json(self, prompt: str, cache_key: str | None = None, file_url: str | None = None) -> Any:
+        if cache_key and cache_key in self._cache:
+            return self._cache[cache_key]
+        if not self._client:
+            return None
+
+        tmp_file: Path | None = None
+        uploaded = None
+        try:
+            if file_url:
+                tmp_file = Path(tempfile.gettempdir()) / f"tnskills_q_{int(time.time())}.mpeg"
+                urllib.request.urlretrieve(file_url, tmp_file)
+                uploaded = self._client.files.upload(file=str(tmp_file))
+
+            for attempt in range(4):
+                model = FREE_TIER_MODELS[self._model_idx % len(FREE_TIER_MODELS)]
+                self._pace()
+                contents: list[Any] = [uploaded, prompt] if uploaded else [prompt]
+                try:
+                    resp = self._client.models.generate_content(
+                        model=model,
+                        contents=contents,
+                        config={"response_mime_type": "application/json"},
+                    )
+                    parsed = json.loads((resp.text or "").strip())
+                    if cache_key:
+                        self._cache[cache_key] = parsed
+                        self._save_cache()
+                    return parsed
