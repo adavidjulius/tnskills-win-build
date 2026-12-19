@@ -137,6 +137,7 @@
                     if "Quiz Complete!" in btxt or "YOUR SCORE" in btxt:
                         log("QUIZ", "Quiz complete!")
                         return
+                return
 
         if _click_enabled_btn(r"^\s*(NEXT|NEXT QUESTION|SAVE & NEXT|SAVE AND NEXT)\s*$", exclude_study_bar=True):
             page.wait_for_timeout(450)
