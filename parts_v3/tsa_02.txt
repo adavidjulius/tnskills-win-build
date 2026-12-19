@@ -1,0 +1,251 @@
+if ($sec -gt 13.5) {{ $s.Rate = 2 }} elseif ($sec -gt 12.0) {{ $s.Rate = 1 }}
+$s.SetOutputToDefaultAudioDevice()
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$s.Speak('{escaped}')
+$sw.Stop()
+$s.Dispose()
+Write-Output ([math]::Round($sw.Elapsed.TotalSeconds, 2))
+"""
+    res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], capture_output=True, text=True, check=False)
+    try:
+        return float(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        return 0.0
+
+
+def install_playwright_chromium() -> None:
+    """Install Playwright Chromium using Playwright's bundled driver (works inside frozen .exe)."""
+    driver_exec = compute_driver_executable()
+    cmd = list(driver_exec) if isinstance(driver_exec, (tuple, list)) else [str(driver_exec)]
+    log("SETUP", "Installing Playwright Chromium browser (one-time setup)...")
+    subprocess.run([*cmd, "install", "chromium"], check=True)
+
+
+def resolve_cdp_url(cdp_url: str) -> str:
+    """Resolve 'auto' CDP URL from Chrome's DevToolsActivePort file if present."""
+    if cdp_url != "auto":
+        return cdp_url
+    candidates = [
+        Path.home() / "Library/Application Support/Google/Chrome/DevToolsActivePort",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/User Data/DevToolsActivePort",
+        Path.home() / ".config/google-chrome/DevToolsActivePort",
+    ]
+    for p in candidates:
+        if p.exists():
+            lines = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if lines and lines[0].isdigit():
+                if len(lines) >= 2 and lines[1].startswith("/"):
+                    return f"ws://127.0.0.1:{lines[0]}{lines[1]}"
+                return f"http://127.0.0.1:{lines[0]}"
+    return "http://127.0.0.1:9222"
+
+
+def launch_browser_context(pw: Any, headless: bool = False, cdp_url: str = "") -> BrowserContext:
+    """Attach via CDP if requested, or launch resilient persistent Chrome/Edge/Chromium context."""
+    if cdp_url:
+        resolved = resolve_cdp_url(cdp_url)
+        log("BROWSER", f"Connecting to existing Chrome via CDP: {resolved} ...")
+        browser = pw.chromium.connect_over_cdp(resolved)
+        ctx = browser.contexts[0]
+        for origin in ASTRA_ORIGINS:
+            try:
+                ctx.grant_permissions(["microphone"], origin=origin)
+            except Exception:
+                pass
+        log("BROWSER", "Connected via CDP successfully.")
+        return ctx
+
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    launch_args = [
+        "--use-fake-ui-for-media-stream",
+        "--disable-blink-features=AutomationControlled",
+        "--ignore-certificate-errors",
+    ]
+    profile_candidates = [
+        PROFILE_DIR,
+        PROFILE_DIR.parent / f"tnskills_auto_profile_{os.getpid()}",
+    ]
+
+    for pdir in profile_candidates:
+        pdir.mkdir(parents=True, exist_ok=True)
+        for channel in ("chrome", "msedge", None):
+            try:
+                log("BROWSER", f"Launching {channel or 'chromium'} (profile: {pdir.name})...")
+                kwargs: dict[str, Any] = {
+                    "user_data_dir": str(pdir),
+                    "headless": headless,
+                    "ignore_https_errors": True,
+                    "args": launch_args,
+                    "permissions": ["microphone"],
+                }
+                if channel:
+                    kwargs["channel"] = channel
+                ctx = pw.chromium.launch_persistent_context(**kwargs)
+                for origin in ASTRA_ORIGINS:
+                    try:
+                        ctx.grant_permissions(["microphone"], origin=origin)
+                    except Exception:
+                        pass
+                log("BROWSER", f"Launched {channel or 'chromium'} successfully.")
+                return ctx
+            except Exception as exc:
+                log("WARN", f"Launch {channel or 'chromium'} on {pdir.name} failed: {exc}")
+                if channel is None and pdir == profile_candidates[0]:
+                    try:
+                        install_playwright_chromium()
+                        ctx = pw.chromium.launch_persistent_context(
+                            user_data_dir=str(pdir),
+                            headless=headless,
+                            ignore_https_errors=True,
+                            args=launch_args,
+                            permissions=["microphone"],
+                        )
+                        for origin in ASTRA_ORIGINS:
+                            try:
+                                ctx.grant_permissions(["microphone"], origin=origin)
+                            except Exception:
+                                pass
+                        return ctx
+                    except Exception as exc2:
+                        log("WARN", f"Installed chromium retry failed: {exc2}")
+    raise RuntimeError("Unable to launch Chrome, Edge, or Playwright Chromium.")
+
+
+def safe_goto(page: Page, url: str, retries: int = 3) -> bool:
+    """Navigate robustly using wait_until='commit', waiting for interactive DOM and retrying."""
+    for attempt in range(1, retries + 1):
+        try:
+            log("NAV", f"Loading {url} (attempt {attempt}/{retries})...")
+            resp = page.goto(url, wait_until="commit", timeout=45000)
+            status = resp.status if resp else "?"
+            log("NAV", f"Connected (HTTP {status}) -> {page.url}")
+            for i in range(20):
+                try:
+                    rs = page.evaluate("() => document.readyState")
+                    txt_len = page.evaluate("() => (document.body && document.body.innerText || '').trim().length")
+                    if rs in ("interactive", "complete") and txt_len > 20:
+                        log("NAV", f"Page rendered ({rs}, {txt_len} chars): {page.title()[:60]}")
+                        return True
+                except PlaywrightError:
+                    pass
+                time.sleep(1.0)
+                if i % 5 == 4:
+                    log("NAV", f"Still rendering {page.url} ({i+1}s)...")
+            return True
+        except Exception as exc:
+            log("WARN", f"Navigation attempt {attempt} failed: {exc}")
+            time.sleep(2.0)
+    return False
+
+
+def _check_enter_pressed() -> bool:
+    """Non-blocking Enter key check on Windows (msvcrt) and macOS/Linux (select)."""
+    try:
+        if not sys.stdin or not sys.stdin.isatty():
+            return False
+        if os.name == "nt":
+            import msvcrt  # type: ignore
+
+            pressed = False
+            while msvcrt.kbhit():
+                ch = msvcrt.getwch()
+                if ch in ("\r", "\n"):
+                    pressed = True
+            return pressed
+        import select
+
+        rlist, _, _ = select.select([sys.stdin], [], [], 0.0)
+        if rlist:
+            line = sys.stdin.readline()
+            return line is not None
+    except Exception:
+        pass
+    return False
+
+
+def _pump_wait(page: Page | None, total_ms: int = 1500) -> bool:
+    """Wait while pumping Playwright greenlet events; returns True if Enter was pressed."""
+    step_ms = 250
+    elapsed = 0
+    while elapsed < total_ms:
+        if _check_enter_pressed():
+            return True
+        if page is not None:
+            try:
+                if not page.is_closed():
+                    page.wait_for_timeout(step_ms)
+                else:
+                    time.sleep(step_ms / 1000.0)
+            except Exception:
+                time.sleep(step_ms / 1000.0)
+        else:
+            time.sleep(step_ms / 1000.0)
+        elapsed += step_ms
+    return False
+
+
+def _pick_best_page(open_pages: list[Page]) -> Page:
+    """Rank open browser tabs so study_area/Astra/portal always win over stale login tabs."""
+    def _rank(p: Page) -> int:
+        try:
+            u = (p.url or "").lower()
+        except Exception:
+            return -1
+        if "astra-xr.com" in u and "/study_area" in u:
+            return 100
+        if "astra-xr.com" in u and "/courses/" in u:
+            return 90
+        if "astra-xr.com" in u and "/courses" in u:
+            return 85
+        if "astra-xr.com" in u and "/login?" in u:
+            return 80
+        if "astra-xr.com" in u:
+            return 75
+        if PORTAL_DASHBOARD_HOST in u and "/mandatory/courses" in u:
+            return 65
+        if PORTAL_DASHBOARD_HOST in u:
+            return 60
+        if "www.skilldevelopment.tn.gov.in" in u:
+            return 20
+        if u and not u.startswith("about:blank") and not u.startswith("chrome-error://"):
+            return 10
+        return 0
+
+    best = open_pages[-1]
+    best_rank = _rank(best)
+    for p in open_pages:
+        r = _rank(p)
+        if r >= best_rank:
+            best = p
+            best_rank = r
+    return best
+
+
+def _force_resync_pages(ctx: BrowserContext) -> Page | None:
+    """Re-scan all open tabs and focus the highest-ranked live TNskills/Astra tab."""
+    try:
+        open_pages = [p for p in ctx.pages if not p.is_closed()]
+        if not open_pages:
+            return None
+        chosen = _pick_best_page(open_pages)
+        try:
+            chosen.bring_to_front()
+        except Exception:
+            pass
+        return chosen
+    except Exception:
+        return None
+
+
+def ensure_live_session(
+    pw: Any, ctx: BrowserContext | None, page: Page | None, last_url: str, headless: bool = False, cdp_url: str = ""
+) -> tuple[BrowserContext, Page]:
+    """Guarantee a live BrowserContext and active Page; respawn automatically if closed."""
+    if ctx is not None:
+        try:
+            open_pages = [p for p in ctx.pages if not p.is_closed()]
+            if open_pages:
+                chosen = _pick_best_page(open_pages)
+                if page is None or page.is_closed():
+                    log("RESPAWN", f"Active tab was closed; switched to open tab: {chosen.url}")
+                elif chosen != page and "www.skilldevelopment.tn.gov.in" in (page.url or "") and chosen.url != page.url:

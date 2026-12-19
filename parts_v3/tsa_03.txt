@@ -1,0 +1,216 @@
+                    log("BROWSER", f"Detected active portal/course tab -> switching to {chosen.url}")
+                    try:
+                        chosen.bring_to_front()
+                    except Exception:
+                        pass
+                return ctx, chosen
+            log("RESPAWN", f"All tabs closed; opening fresh tab -> {last_url}")
+            new_p = ctx.new_page()
+            safe_goto(new_p, last_url)
+            return ctx, new_p
+        except Exception as exc:
+            log("RESPAWN", f"Browser context closed/crashed ({exc}); respawning browser...")
+            try:
+                ctx.close()
+            except Exception:
+                pass
+
+    new_ctx = launch_browser_context(pw, headless=headless, cdp_url=cdp_url)
+    open_pages = [p for p in new_ctx.pages if not p.is_closed()]
+    target_pages = [
+        p for p in open_pages
+        if p.url and ("astra-xr.com" in p.url or "skilldevelopment.tn.gov.in" in p.url)
+    ]
+    if target_pages:
+        new_page = _pick_best_page(target_pages)
+        log("BROWSER", f"Attached to existing TNskills tab: {new_page.url}")
+    elif cdp_url:
+        new_page = new_ctx.new_page()
+        safe_goto(new_page, last_url)
+    else:
+        new_page = open_pages[0] if open_pages else new_ctx.new_page()
+        safe_goto(new_page, last_url)
+    return new_ctx, new_page
+
+
+def perform_drag(page: Page, src: Locator, dst: Locator) -> bool:
+    """Drag src element onto dst using smooth pointer steps (supports dnd-kit & hello-pangea/dnd)."""
+    try:
+        src.scroll_into_view_if_needed()
+        dst.scroll_into_view_if_needed()
+        page.wait_for_timeout(120)
+        sb = src.bounding_box()
+        db = dst.bounding_box()
+        if not sb or not db:
+            return False
+        sx, sy = sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2
+        dx, dy = db["x"] + db["width"] / 2, db["y"] + db["height"] / 2
+        page.mouse.move(sx, sy)
+        page.wait_for_timeout(80)
+        page.mouse.down()
+        page.wait_for_timeout(120)
+        page.mouse.move(dx, dy, steps=18)
+        page.wait_for_timeout(150)
+        page.mouse.up()
+        page.wait_for_timeout(250)
+        return True
+    except Exception:
+        return False
+
+
+def open_first_incomplete_from_course_overview(page: Page, skip_hrefs: set[str] | None = None) -> tuple[str, str]:
+    """On the Course Overview page, click the first incomplete submodule not in skip_hrefs."""
+    body_txt = page.locator("body").inner_text()
+    if "English Language Training" not in body_txt and "SUBMODULES" not in body_txt:
+        return "unknown", ""
+
+    log("STATE", "On Course Overview page; scanning submodules for first incomplete item...")
+    skip_list = list(skip_hrefs or set())
+    result = page.evaluate("""(skipList) => {
+        const rows = Array.from(document.querySelectorAll('a[href*="/study_area/"]'));
+        if (rows.length === 0) return { status: 'unknown' };
+        let incompleteCount = 0;
+        let fallback = null;
+        for (const el of rows) {
+            const href = el.getAttribute('href') || '';
+            const txt = (el.innerText || '').replace(/\\s+/g, ' ').trim();
+            const isIncomplete = !txt.includes('Done') || txt.includes('Partial Completion') || txt.includes('Activities Incomplete') || txt.includes('In progress');
+            if (isIncomplete) {
+                incompleteCount++;
+                if (!skipList.includes(href)) {
+                    el.scrollIntoView({ behavior: 'instant', block: 'center' });
+                    el.click();
+                    return { status: 'opened', label: txt, href, total: rows.length };
+                }
+                if (!fallback) fallback = { el, href, txt };
+            }
+        }
+        if (incompleteCount === 0) {
+            return { status: 'complete', count: rows.length };
+        }
+        return { status: 'skipped_only', count: rows.length, incompleteCount };
+    }""", skip_list)
+    if result.get("status") == "opened":
+        log("ACTION", f"Opening incomplete submodule: {result.get('label')}")
+        page.wait_for_timeout(2000)
+        return "opened", str(result.get("href") or "")
+    if result.get("status") == "complete":
+        log("SUCCESS", f"All {result.get('count')} submodules on Course Overview are already marked Done!")
+        return "complete", ""
+    if result.get("status") == "skipped_only":
+        return "skipped_only", ""
+
+    for btn in page.locator("button:has-text('LEARN'), a:has-text('LEARN')").all():
+        if not btn.is_visible():
+            continue
+        card_txt = btn.evaluate("b => (b.closest('[class*=MuiCard], [class*=MuiPaper]') || b.parentElement.parentElement).innerText")
+        if "Done" not in card_txt or "Partial Completion" in card_txt or "0%" in card_txt:
+            btn.click()
+            page.wait_for_timeout(2000)
+            return "opened", ""
+    return "unknown", ""
+
+
+def handle_common_modals(page: Page) -> bool:
+    """Submit confidence rating modals and close completion / XP celebration dialogs."""
+    dialog = page.locator("[role='dialog']").first
+    if dialog.count() == 0 or not dialog.is_visible():
+        return False
+
+    txt = dialog.inner_text()
+    if "How confident" in txt or "Rate your confidence" in txt or "VERY HIGH" in txt:
+        log("MODAL", "Submitting confidence rating: 5 VERY HIGH")
+        btn = dialog.locator("button:has-text('VERY HIGH'), button:has-text('5')").first
+        if btn.count() > 0:
+            btn.click()
+            page.wait_for_timeout(400)
+        sub = dialog.locator("button:has-text('SUBMIT'), button:has-text('Submit')").first
+        if sub.count() > 0 and sub.is_enabled():
+            sub.click()
+            page.wait_for_timeout(900)
+        return True
+    if "LESSON COMPLETE" in txt or "XP" in txt:
+        log("MODAL", "Closing LESSON COMPLETE / XP dialog")
+        close_btn = dialog.locator("button:has-text('Bring it on'), button:has-text('Keep going'), button:has-text('Yay'), button:has-text('CLOSE'), button:has-text('CONTINUE'), button:has-text('OK')").first
+        if close_btn.count() > 0:
+            close_btn.click()
+            page.wait_for_timeout(600)
+        return True
+    return False
+
+
+def solve_quiz(page: Page, bank: dict[str, Any], engine: FreeTierGeminiEngine) -> None:
+    """Solve an Assessment / Quiz page (MCQ, one-word, listening audio_qa, speaking verbal_assessment)."""
+    log("QUIZ", "Solving Assessment / Quiz...")
+    mcqs: dict[str, str] = bank.get("quiz_mcq", {})
+    text_ans: dict[str, str] = bank.get("text_answers", {})
+    speaking_ans: dict[str, str] = bank.get("speaking_answers_under_15s", {})
+
+    def _click_enabled_btn(pattern: str, exclude_study_bar: bool = False) -> bool:
+        rx = re.compile(pattern, re.I)
+        for b in page.locator("button").filter(has_text=rx).all():
+            try:
+                if b.is_visible() and b.is_enabled():
+                    if exclude_study_bar:
+                        is_study_bar = b.evaluate(
+                            "el => { let c = el.parentElement; for (let i = 0; i < 2 && c && c.tagName !== 'BODY'; i++, c = c.parentElement) { const t = c.innerText || ''; if (t.length < 120 && (t.includes('PREVIOUS MODULE') || t.includes('NEXT MODULE'))) return true; } return false; }"
+                        )
+                        if is_study_bar:
+                            continue
+                    b.scroll_into_view_if_needed(timeout=2000)
+                    b.click()
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def _visible_editable_inputs() -> list[Locator]:
+        sel = (
+            "textarea:not([aria-hidden='true']):not([readonly]):not([disabled]), "
+            "input[type='text']:not([aria-hidden='true']):not([readonly]):not([disabled])"
+        )
+        out: list[Locator] = []
+        for el in page.locator(sel).all():
+            try:
+                if el.is_visible() and el.is_enabled():
+                    out.append(el)
+            except Exception:
+                pass
+        return out
+
+    def _fill_we_heard(q_label: str, fallback_script: str = "") -> bool:
+        btxt = page.locator("body").inner_text()
+        if "We heard" not in btxt and "Speak on the topic" not in btxt:
+            return False
+        inputs = _visible_editable_inputs()
+        if not inputs:
+            return False
+        script_txt = (
+            fallback_script
+            or lookup_best_match(q_label, speaking_ans, threshold=0.55)
+            or lookup_best_match(q_label, text_ans, threshold=0.60)
+            or engine.answer_text(q_label, max_words=24)
+        )
+        cur_val = ""
+        try:
+            cur_val = inputs[0].input_value().strip()
+        except Exception:
+            pass
+        if len(cur_val) < 15:
+            log("SPEAK_TEXT", f"Filling 'We heard' box for: {q_label[:55]} -> {str(script_txt)[:45]}")
+            inputs[0].fill(str(script_txt), timeout=5000)
+            page.wait_for_timeout(350)
+        if _click_enabled_btn(r"^\s*(GET FEEDBACK|SUBMIT ANSWER|SAVE ANSWER|SAVE & CONTINUE|CONFIRM|SAVE|USE TEXT|SUBMIT TRANSCRIPT|SUBMIT)\s*$", exclude_study_bar=True):
+            log("SPEAK_TEXT", "Submitted 'We heard' / clicked GET FEEDBACK; waiting for feedback...")
+            for _fb in range(25):
+                page.wait_for_timeout(500)
+                if _click_enabled_btn(r"^\s*(NEXT|NEXT QUESTION|SAVE & NEXT|SAVE AND NEXT)\s*$", exclude_study_bar=True):
+                    return True
+                if "Analyzing" not in page.locator("body").inner_text() and page.locator("button:has-text('GET FEEDBACK')").count() == 0:
+                    break
+        page.wait_for_timeout(400)
+        return True
+
+    for _ in range(200):
+        handle_common_modals(page)
+        body_text = page.locator("body").inner_text()
