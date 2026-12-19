@@ -1,0 +1,165 @@
+                        if not api_sync_attempted:
+                            api_sync_attempted = True
+                            m_cid = re.search(r"/courses/([0-9a-f-]+)", cur_url)
+                            cid = m_cid.group(1) if m_cid else "9bbb0d34-7e69-48d7-9dfb-d550e177f486"
+                            api_stats = solve_course_via_api(page, bank, engine, course_id=cid)
+                            if api_stats.get("pages_done", 0) > 0 or api_stats.get("activities_done", 0) > 0:
+                                log("API", f"Fast-path completed {api_stats['activities_done']} activities and {api_stats['pages_done']} pages; refreshing overview...")
+                                page.reload(wait_until="commit", timeout=30000)
+                                page.wait_for_timeout(1500)
+                    page.wait_for_timeout(1200)
+                    status, sub_href = open_first_incomplete_from_course_overview(page, skip_hrefs=finished_sub_hrefs)
+                    if status == "opened":
+                        current_sub_href = sub_href
+                        sidebar_synced_for_url = ""
+                    elif status == "complete":
+                        log("SUCCESS", "Course is 100% complete! Nothing left to solve.")
+                        break
+                    elif status == "skipped_only":
+                        log("DONE", "Finished all incomplete submodules in single pass.")
+                        finished_sub_hrefs.clear()
+                        break
+                    elif status == "unknown":
+                        start_btn = page.locator(
+                            "button:has-text('Continue'), button:has-text('Resume'), "
+                            "button:has-text('Start Learning'), a:has-text('Continue')"
+                        ).first
+                        if start_btn.count() > 0 and start_btn.is_visible():
+                            log("STATE", "Clicking Continue/Resume into course...")
+                            start_btn.click()
+                            page.wait_for_timeout(1500)
+                        else:
+                            now = time.monotonic()
+                            if now - last_heartbeat >= 6.0:
+                                log("WAIT", f"On {cur_url}; waiting for course overview to render...")
+                                last_heartbeat = now
+                            _pump_wait(page, 1500)
+                    consecutive_errors = 0
+                    continue
+
+                # State 5: Astra Study Area (/study_area/...)
+                if "astra-xr.com" in cur_url and "/study_area" in cur_url:
+                    body = page.locator("body").inner_text()
+                    if "100%" in body and "66 of 66 pages done" in body:
+                        log("SUCCESS", "Course is 100% complete (66 of 66 pages done)!")
+                        break
+
+                    sub_key = current_sub_href or cur_url.split("?")[0]
+                    visited_pages = visited_pages_by_sub.setdefault(sub_key, set())
+                    if sidebar_synced_for_url != cur_url:
+                        sb_status = jump_to_first_incomplete_in_sidebar(page, visited_pages=visited_pages)
+                        sidebar_synced_for_url = page.url
+                        if sb_status == "submodule_done":
+                            log("SUBMODULE", f"Submodule {sub_key} finished -> returning to Course Overview for remaining modules.")
+                            if current_sub_href:
+                                finished_sub_hrefs.add(current_sub_href)
+                            _return_to_course_overview(page, course_overview_url)
+                            consecutive_errors = 0
+                            continue
+
+                    process_study_page(page, bank, engine)
+                    h4 = page.locator("h4").first
+                    h4_title = h4.inner_text().strip() if h4.count() > 0 else ""
+                    if h4_title:
+                        visited_pages.add(_normalize_page_key(h4_title))
+                    for pinfo in _scan_active_submodule_pages(page):
+                        if pinfo.get("isActive") and pinfo.get("text"):
+                            visited_pages.add(_normalize_page_key(pinfo["text"]))
+
+                    study_sig = (cur_url.split("?")[0], _normalize_page_key(h4_title))
+                    if study_sig == last_study_sig:
+                        same_page_streak += 1
+                    else:
+                        last_study_sig = study_sig
+                        same_page_streak = 0
+
+                    if same_page_streak >= 2:
+                        log("NAV", f"Page '{h4_title or cur_url}' repeated without advancing; returning to Course Overview.")
+                        if current_sub_href:
+                            finished_sub_hrefs.add(current_sub_href)
+                        _return_to_course_overview(page, course_overview_url)
+                        same_page_streak = 0
+                        consecutive_errors = 0
+                        continue
+
+                    if not advance_to_next_page(page):
+                        page.wait_for_timeout(1200)
+                        if not advance_to_next_page(page):
+                            sb_after = jump_to_first_incomplete_in_sidebar(page, visited_pages=visited_pages)
+                            if sb_after in ("submodule_done", "unknown", "stay"):
+                                if current_sub_href:
+                                    finished_sub_hrefs.add(current_sub_href)
+                                _return_to_course_overview(page, course_overview_url)
+                                same_page_streak = 0
+                    consecutive_errors = 0
+                    continue
+
+                now = time.monotonic()
+                if now - last_heartbeat >= 6.0:
+                    log("WAIT", f"Current URL: {cur_url} -- waiting for redirect or sign-in... [press ENTER to force re-sync]")
+                    last_heartbeat = now
+                if _pump_wait(page, 1500):
+                    synced = _force_resync_pages(ctx)
+                    if synced is not None:
+                        page = synced
+                        log("BROWSER", f"Active tab URL: {page.url}")
+
+            except PlaywrightError as exc:
+                msg = str(exc)
+                consecutive_errors += 1
+                if any(k in msg for k in ("Execution context was destroyed", "Target page, context or browser has been closed", "Navigation", "TargetClosedError")):
+                    log("RELOAD", f"Manual reload / navigation / closed tab detected -> respawning & re-syncing ({msg[:90]})")
+                    sidebar_synced_for_url = ""
+                    login_modal_prompted = False
+                    time.sleep(1.0)
+                    continue
+                log("RECOVER", f"Playwright error ({consecutive_errors}): {msg[:140]}")
+                if not engine.recover_from_error(page, msg):
+                    time.sleep(1.5)
+                if consecutive_errors >= 5:
+                    log("RESPAWN", f"Repeated errors; reloading {last_url}...")
+                    safe_goto(page, last_url)
+                    consecutive_errors = 0
+            except Exception as exc:
+                consecutive_errors += 1
+                log("RECOVER", f"Unexpected error ({consecutive_errors}): {exc}")
+                if not engine.recover_from_error(page, str(exc)):
+                    time.sleep(1.5)
+                if consecutive_errors >= 5:
+                    log("RESPAWN", "Reloading current page to recover...")
+                    safe_goto(page, last_url)
+                    consecutive_errors = 0
+    finally:
+        if ctx is not None and not cdp_url:
+            try:
+                input("\nFinished! Press Enter to close the browser...")
+                ctx.close()
+            except Exception:
+                pass
+
+
+def run_self_test() -> None:
+    """Verify bundled qa_bank.json and Playwright driver inside the executable."""
+    bank = load_qa_bank()
+    assert len(bank.get("quiz_mcq", {})) >= 200, "Missing MCQs in qa_bank.json"
+    assert len(bank.get("fill_in_blanks_by_prompt", {})) == 94, "Missing fill-blanks in qa_bank.json"
+    assert len(bank.get("odd_one_out", {})) == 6, "Missing odd-one-out in qa_bank.json"
+    assert len(bank.get("reorder", {})) == 6, "Missing reorder in qa_bank.json"
+    assert len(bank.get("memory_match_by_title", {})) == 10, "Missing memory_match in qa_bank.json"
+    assert len(bank.get("flashcards", {})) == 2, "Missing flashcards in qa_bank.json"
+    assert len(bank.get("read_smart_by_title", {})) == 24, "Missing read_smart in qa_bank.json"
+    assert lookup_best_match("One of the soldiers who ______ injured received the gallantry medal.", bank["quiz_mcq"]) == "was"
+    driver_exec = compute_driver_executable()
+    log("SELF_TEST", f"qa_bank.json OK | driver={driver_exec}")
+    print("SELF_TEST_PASSED", flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="TNskills Automated Assessment & Course Runner (All Modules 1-10)")
+    parser.add_argument("--gemini-key", default="", help="Optional free-tier Gemini API key (only for unseen items)")
+    parser.add_argument("--username", default="", help="Optional TN Skill Development username (CAPTCHA still manual)")
+    parser.add_argument("--password", default="", help="Optional TN Skill Development password (CAPTCHA still manual)")
+    parser.add_argument("--cdp-url", default="", help="Optional Chrome DevTools URL (e.g. http://127.0.0.1:9222 or auto)")
+    parser.add_argument("--resume", action="store_true", help="Resume directly on AstraXR course URL using saved browser session")
+    parser.add_argument("--headless", action="store_true", help="Run browser headless (not recommended)")
+    parser.add_argument("--test-voice", action="store_true", help="Test <15s TTS voice and exit")

@@ -1,0 +1,49 @@
+    parser.add_argument("--install-browser", action="store_true", help="Pre-install Playwright Chromium browser and exit")
+    parser.add_argument("--self-test", action="store_true", help="Verify bundled qa_bank.json & Playwright driver and exit")
+    args = parser.parse_args()
+
+    if args.self_test:
+        run_self_test()
+        return
+
+    if args.install_browser:
+        install_playwright_chromium()
+        log("SETUP", "Playwright Chromium installation complete.")
+        return
+
+    if args.test_voice:
+        sec = speak_under_15s("Testing device voice under fifteen seconds.")
+        log("VOICE", f"Voice test finished in {sec}s.")
+        return
+
+    bank = load_qa_bank()
+    print_banner(bank)
+    log(
+        "INIT",
+        f"Loaded qa_bank.json ({len(bank.get('quiz_mcq', {}))} MCQs, "
+        f"{len(bank.get('text_answers', {}))} text answers, "
+        f"{len(bank.get('fill_in_blanks_by_prompt', {}))} fill-blanks, "
+        f"{len(bank.get('memory_match_by_title', {}))} match games, "
+        f"{len(bank.get('odd_one_out', {}))} odd-one-out, "
+        f"{len(bank.get('reorder', {}))} reorder, "
+        f"{len(bank.get('flashcards', {}))} flashcard sets).",
+    )
+    log("INIT", f"Live status log file: {LOG_PATH}")
+    api_key = args.gemini_key or os.environ.get("GEMINI_API_KEY", "")
+    engine = FreeTierGeminiEngine(api_key=api_key)
+
+    with sync_playwright() as pw:
+        run_state_machine(
+            pw,
+            bank,
+            engine,
+            headless=args.headless,
+            username=args.username,
+            password=args.password,
+            cdp_url=args.cdp_url,
+            start_url=DEFAULT_COURSE_URL if args.resume else BASE_URL,
+        )
+
+
+if __name__ == "__main__":
+    main()
