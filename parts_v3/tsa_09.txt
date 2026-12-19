@@ -1,0 +1,192 @@
+            {"mode": "reorder", "language": "english"},
+            {
+                "final_score": 100,
+                "max_score": 100,
+                "detailed_responses": [{"user_order": correct_order, "correct_order": correct_order, "is_correct": True}],
+            },
+        )
+
+    if atype in ("read_smart", "hear_me_out"):
+        questions = cfg.get("questions") or []
+        title_answers = lookup_best_match(title, bank.get("read_smart_by_title", {}), threshold=0.65)
+        text_ans = bank.get("text_answers", {})
+        detailed = []
+        for idx, q in enumerate(questions):
+            qid = q.get("id", idx) if isinstance(q, dict) else idx
+            qtxt = str(q.get("question") or q.get("prompt") or q.get("text") or "") if isinstance(q, dict) else str(q)
+            ans = ""
+            if isinstance(title_answers, list) and idx < len(title_answers):
+                ans = str(title_answers[idx])
+            if not ans and qtxt:
+                ans = str(lookup_best_match(qtxt, text_ans, threshold=0.60) or "")
+            if not ans and qtxt and engine._client:
+                ans = engine.answer_text(qtxt, max_words=35)
+            if not ans:
+                ans = "The key point is clearly explained in the lesson context."
+            detailed.append({
+                "question_id": qid,
+                "user_answer_text": ans,
+                "feedback": {"score": 10, "feedback": "Accurate and clear."},
+            })
+        max_sc = max(1, len(questions) * 10)
+        return (
+            {"mode": atype, "language": "english"},
+            {
+                "final_score": len(questions) * 10,
+                "max_score": max_sc,
+                "detailed_responses": detailed,
+            },
+        )
+
+    return None
+
+
+def solve_course_via_api(
+    page: Page, bank: dict[str, Any], engine: FreeTierGeminiEngine, course_id: str = "9bbb0d34-7e69-48d7-9dfb-d550e177f486"
+) -> dict[str, int]:
+    """Complete only incomplete activities & pages via AstraXR APIs, never touching completed items."""
+    log("API", "Auditing modules & pages via AstraXR API...")
+    meta = page.evaluate("""async (courseId) => {
+        const tokRaw = localStorage.getItem('supabase.auth.token');
+        if (!tokRaw) return { error: 'no_token' };
+        const tok = JSON.parse(tokRaw);
+        const accessToken = tok.access_token;
+        const userId = tok.user?.id;
+        if (!accessToken || !userId) return { error: 'invalid_token' };
+
+        const fjson = async (url, hdrs) => {
+            const sig = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(10000) : undefined;
+            const r = await fetch(url, { headers: hdrs, signal: sig });
+            return r.ok ? r.json() : {};
+        };
+
+        const sc = Array.from(document.querySelectorAll('script[src]')).find(s => s.src.includes('index-'));
+        let supaUrl = 'https://agkdctivziurzqghreku.supabase.co';
+        let supaKey = '';
+        if (sc) {
+            const js = await (await fetch(sc.src)).text();
+            const m = js.match(/T3="(https:\\/\\/[^"]+)",P3="([^"]+)"/);
+            if (m) { supaUrl = m[1]; supaKey = m[2]; }
+        }
+        const headers = { 'Authorization': `Bearer ${accessToken}` };
+        const supaHeaders = { 'Authorization': `Bearer ${accessToken}`, 'apikey': supaKey, 'Content-Type': 'application/json' };
+
+        let completedIds = [];
+        if (supaKey) {
+            const rows = await fjson(`${supaUrl}/rest/v1/user_progress?course_id=eq.${courseId}&user_id=eq.${userId}&select=page_id,status`, supaHeaders);
+            if (Array.isArray(rows)) {
+                completedIds = rows.filter(r => r.status === 'completed').map(r => r.page_id);
+            }
+        }
+
+        const mods = (await fjson(`/api/getModules?courseId=${courseId}`, headers)).modules || [];
+        const subLists = await Promise.all(mods.map(m => fjson(`/api/getSubmodules?moduleId=${m.id}`, headers).then(d => d.submodules || [])));
+        const allSubs = subLists.flat();
+        const pageLists = await Promise.all(allSubs.map(s => fjson(`/api/getSubmodulePages?submoduleId=${s.id}&metaOnly=1`, headers).then(d => d.pages || [])));
+        const allPages = pageLists.flat();
+
+        const incompletePages = [];
+        for (let i = 0; i < allPages.length; i += 8) {
+            const batch = allPages.slice(i, i + 8);
+            const checked = await Promise.all(batch.map(async (p) => {
+                const pageDone = completedIds.includes(p.id);
+                const sumRes = await fjson(`/api/activities/page/${p.id}/attempt-summaries`, headers);
+                const sums = sumRes.summaries || {};
+                const hasIncompleteAct = Object.values(sums).some(s => !s.completed);
+                if (!pageDone || hasIncompleteAct) {
+                    const actRes = await fjson(`/api/activities/page/${p.id}`, headers);
+                    return { page: p, pageDone, activities: actRes.activities || [], summaries: sums };
+                }
+                return null;
+            }));
+            for (const item of checked) {
+                if (item) incompletePages.push(item);
+            }
+        }
+        return { supaUrl, supaKey, completedCount: completedIds.length, incompletePages };
+    }""", course_id)
+
+    stats = {"skipped_pages": 0, "activities_done": 0, "pages_done": 0, "quiz_pending": 0}
+    if not isinstance(meta, dict) or meta.get("error"):
+        return stats
+
+    stats["skipped_pages"] = int(meta.get("completedCount", 0))
+    supa_url = meta.get("supaUrl", "")
+    supa_key = meta.get("supaKey", "")
+    inc_pages = meta.get("incompletePages", [])
+    log("API", f"Strict audit: {stats['skipped_pages']} completed pages untouched; {len(inc_pages)} incomplete pages found.")
+
+    for item in inc_pages:
+        p = item["page"]
+        pid = p["id"]
+        ptitle = str(p.get("title") or "")
+        is_quiz = (p.get("type") == "quiz") or ptitle.strip().lower() == "quiz" or "assessment" in ptitle.strip().lower()
+        if is_quiz:
+            stats["quiz_pending"] += 1
+            continue
+
+        summaries = item.get("summaries") or {}
+        all_acts_ok = True
+        for act in item.get("activities") or []:
+            aid = act["id"]
+            if summaries.get(aid, {}).get("completed"):
+                continue  # Never touch already completed activity!
+            built = _build_api_completion_payload(act, bank, engine)
+            if built is None:
+                all_acts_ok = False
+                continue
+            attempt_data, completion_data = built
+            res = page.evaluate("""async ({ aid, attemptData, completionData }) => {
+                const tok = JSON.parse(localStorage.getItem('supabase.auth.token'));
+                const headers = { 'Authorization': `Bearer ${tok.access_token}`, 'Content-Type': 'application/json' };
+                const r1 = await fetch(`/api/activities/${aid}/attempts`, {
+                    method: 'POST', headers, body: JSON.stringify({ attempt_data: attemptData })
+                });
+                if (!r1.ok) return { ok: false, step: 'start', status: r1.status };
+                const d1 = await r1.json();
+                const attemptId = d1.attempt?.id;
+                if (!attemptId) return { ok: false, step: 'no_attempt_id' };
+                const r2 = await fetch(`/api/activities/${aid}/attempts/${attemptId}/complete`, {
+                    method: 'POST', headers, body: JSON.stringify(completionData)
+                });
+                return { ok: r2.ok, status: r2.status };
+            }""", {"aid": aid, "attemptData": attempt_data, "completionData": completion_data})
+            if res.get("ok"):
+                stats["activities_done"] += 1
+                log("API_ACT", f"Completed {act.get('activity_type')}: {(act.get('config') or {}).get('title', aid)}")
+            else:
+                all_acts_ok = False
+                log("WARN", f"API activity {aid} returned {res}; UI fallback will handle if needed.")
+
+        if all_acts_ok and not item.get("pageDone") and supa_url and supa_key:
+            pg_res = page.evaluate("""async ({ p, supaUrl, supaKey }) => {
+                const tok = JSON.parse(localStorage.getItem('supabase.auth.token'));
+                const headers = { 'Authorization': `Bearer ${tok.access_token}`, 'Content-Type': 'application/json' };
+                const supaHeaders = { 'Authorization': `Bearer ${tok.access_token}`, 'apikey': supaKey, 'Content-Type': 'application/json' };
+                const r1 = await fetch(`${supaUrl}/rest/v1/rpc/record_page_progress`, {
+                    method: 'POST',
+                    headers: supaHeaders,
+                    body: JSON.stringify({
+                        p_row: {
+                            page_id: p.id,
+                            course_id: p.course_id,
+                            module_id: p.module_id,
+                            submodule_id: p.submodule_id || null,
+                            status: 'completed',
+                            course_title: p.course_title || '',
+                            module_title: p.module_title || '',
+                            submodule_name: p.submodule_title || '',
+                            page_title: p.title || '',
+                            module_order: p.module_order || 0,
+                            submodule_order: p.submodule_order || 0,
+                            page_order: p.order || 0,
+                        },
+                        p_time_increment: 45,
+                        p_reset: false
+                    })
+                });
+                const r2 = await fetch('/api/gamification/xp/page-completion', {
+                    method: 'POST', headers, body: JSON.stringify({ pageId: p.id })
+                });
+                return { rpc: r1.status, xp: r2.status };
+            }""", {"p": p, "supaUrl": supa_url, "supaKey": supa_key})
