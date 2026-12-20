@@ -1,0 +1,37 @@
+tnskills_auto.exe size=65827929 sha256=db0029d275286e5dbb2ed7a2d5f600d13016a60a5854392a624086236607f0cf
+tnskills_auto_exe.zip size=65283570 sha256=845e6b054d507c01685c0376562746a81d9e5aac6f3bb332d98483fde18f9aef chunks=97
+version=v4
+
+=== EXE --help (exit=0) ===
+usage: tnskills_auto.exe [-h] [--gemini-key GEMINI_KEY] [--username USERNAME]
+                         [--password PASSWORD] [--cdp-url CDP_URL] [--resume]
+                         [--headless] [--test-voice] [--install-browser]
+                         [--self-test]
+
+TNskills Automated Assessment & Course Runner (All Modules 1-10)
+
+options:
+  -h, --help            show this help message and exit
+  --gemini-key GEMINI_KEY
+                        Optional free-tier Gemini API key (only for unseen
+                        items)
+  --username USERNAME   Optional TN Skill Development username (CAPTCHA still
+                        manual)
+  --password PASSWORD   Optional TN Skill Development password (CAPTCHA still
+                        manual)
+  --cdp-url CDP_URL     Optional Chrome DevTools URL (e.g.
+                        http://127.0.0.1:9222 or auto)
+  --resume              Resume directly on AstraXR course URL using saved
+                        browser session
+  --headless            Run browser headless (not recommended)
+  --test-voice          Test <15s TTS voice and exit
+  --install-browser     Pre-install Playwright Chromium browser and exit
+  --self-test           Verify bundled qa_bank.json & Playwright driver and
+                        exit
+
+=== EXE --self-test (exit=0) ===
+[14:23:20] [SELF_TEST] qa_bank.json OK | driver=('C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\_MEI0000182c2\\playwright\\driver\\node.exe', 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\_MEI0000182c2\\playwright\\driver\\package\\cli.js')
+SELF_TEST_PASSED
+
+=== EXE --test-voice (exit=0) ===
+[14:23:27] [VOICE] Voice test finished in 0.23s.
