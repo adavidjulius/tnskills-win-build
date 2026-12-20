@@ -47,7 +47,7 @@ jobs:
               return proc
 
           try:
-              fix_nl = {"twb_00.txt", "tsa_06.txt"}
+              fix_nl = {"twb_00.txt", "tsa_06.txt", "tsa_09.txt"}
               specs = [
                   ("test_windows_build.py", "parts", ["twb_00.txt"], "8aea9387b7eae0224462ddeba5d171f446558bd5d28aa5a024fe1b33bf985fdc"),
                   ("tnskills_auto.py", "parts_v3", [f"tsa_{i:02d}.txt" for i in range(13)], "9f628a561b8b942051dbe0479eb442fb7c71ed5e723adfb8e92e9084c96a0d02"),
