@@ -50,7 +50,7 @@ jobs:
               fix_nl = {"twb_00.txt", "tsa_06.txt"}
               specs = [
                   ("test_windows_build.py", "parts", ["twb_00.txt"], "8aea9387b7eae0224462ddeba5d171f446558bd5d28aa5a024fe1b33bf985fdc"),
-                  ("tnskills_auto.py", "parts_v3", [f"tsa_{i:02d}.txt" for i in range(13)], "da36ac7aac79e3ea5eeb7ea9524366fe6f534f6fe80f37df9ca787c937678368"),
+                  ("tnskills_auto.py", "parts_v3", [f"tsa_{i:02d}.txt" for i in range(13)], "9f628a561b8b942051dbe0479eb442fb7c71ed5e723adfb8e92e9084c96a0d02"),
                   ("qa_bank.json", "parts", [f"qab_{i:02d}.txt" for i in range(13)], "9ecb87a1e338a16ce203830fd30525c5f6f42ccc51665018675f188398d6db98"),
               ]
               for target, folder, plist, want_sha in specs:
@@ -121,13 +121,13 @@ jobs:
 
               report_lines.insert(0, f"tnskills_auto.exe size={len(exe_bytes)} sha256={exe_sha}")
               report_lines.insert(1, f"tnskills_auto_exe.zip size={len(zip_bytes)} sha256={zip_sha} chunks={len(chunks)}")
-              report_lines.insert(2, "version=v3")
+              report_lines.insert(2, "version=v4")
               report_lines.insert(3, "")
               (out_dir / "REPORT.txt").write_text("\n".join(report_lines), encoding="utf-8")
 
               manifest = {
                   "status": "SUCCESS",
-                  "version": "v3",
+                  "version": "v4",
                   "exe_name": "tnskills_auto.exe",
                   "exe_size": len(exe_bytes),
                   "exe_sha256": exe_sha,
@@ -162,16 +162,16 @@ jobs:
           git checkout --orphan build-artifacts
           git rm -rf --cached . >/dev/null 2>&1 || true
           git add -f build_output
-          git commit -m "Windows EXE build output v3"
+          git commit -m "Windows EXE build output v4"
           git push -f origin build-artifacts
 
-      - name: Create GitHub Release v3.0.0
+      - name: Create GitHub Release v4.0.0
         if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           if [ -f build_output/tnskills_auto_exe.zip ]; then
-            gh release delete v3.0.0 -y >/dev/null 2>&1 || true
-            gh release create v3.0.0 build_output/tnskills_auto_exe.zip build_output/REPORT.txt --title "tnskills_auto.exe Windows Build v3" --notes "Automated Windows PE32+ build v3" || true
+            gh release delete v4.0.0 -y >/dev/null 2>&1 || true
+            gh release create v4.0.0 build_output/tnskills_auto_exe.zip build_output/REPORT.txt --title "tnskills_auto.exe Windows Build v4" --notes "Automated Windows PE32+ build v4" || true
           fi
