@@ -1,3 +1,45 @@
+        if all_acts_ok and not item.get("pageDone") and supa_url and supa_key:
+            pg_res = page.evaluate("""async ({ p, supaUrl, supaKey }) => {
+                let tok = null;
+                try { tok = JSON.parse(localStorage.getItem('supabase.auth.token') || 'null'); } catch (e) {}
+                if (!tok) {
+                    for (let i = 0; i < localStorage.length; i++) {
+                        const k = localStorage.key(i) || '';
+                        if (/^sb-.*-auth-token$/i.test(k) || k.includes('auth.token')) {
+                            try { tok = JSON.parse(localStorage.getItem(k) || 'null'); if (tok?.access_token) break; } catch (e) {}
+                        }
+                    }
+                }
+                if (!tok?.access_token) return { rpc: 0, xp: 0 };
+                const headers = { 'Authorization': `Bearer ${tok.access_token}`, 'Content-Type': 'application/json' };
+                const supaHeaders = { 'Authorization': `Bearer ${tok.access_token}`, 'apikey': supaKey, 'Content-Type': 'application/json' };
+                const r1 = await fetch(`${supaUrl}/rest/v1/rpc/record_page_progress`, {
+                    method: 'POST',
+                    headers: supaHeaders,
+                    body: JSON.stringify({
+                        p_row: {
+                            page_id: p.id,
+                            course_id: p.course_id,
+                            module_id: p.module_id,
+                            submodule_id: p.submodule_id || null,
+                            status: 'completed',
+                            course_title: p.course_title || '',
+                            module_title: p.module_title || '',
+                            submodule_name: p.submodule_title || '',
+                            page_title: p.title || '',
+                            module_order: p.module_order || 0,
+                            submodule_order: p.submodule_order || 0,
+                            page_order: p.order || 0,
+                        },
+                        p_time_increment: 45,
+                        p_reset: false
+                    })
+                });
+                const r2 = await fetch('/api/gamification/xp/page-completion', {
+                    method: 'POST', headers, body: JSON.stringify({ pageId: p.id })
+                });
+                return { rpc: r1.status, xp: r2.status };
+            }""", {"p": p, "supaUrl": supa_url, "supaKey": supa_key})
             if pg_res.get("rpc") in (200, 204):
                 stats["pages_done"] += 1
                 log("API_PAGE", f"Marked page completed: {ptitle}")
@@ -151,48 +193,3 @@ def run_state_machine(
                             log("PORTAL", "Multiple 'Watch' courses found; please choose one in terminal.")
                             for idx, w in enumerate(watches, 1):
                                 rt = w.evaluate("el => (el.closest('tr, [class*=card], [class*=Card], div') || el.parentElement).innerText")
-                                print(f"  {idx}. {rt.replace(chr(10), ' ')[:90]}", flush=True)
-                            try:
-                                raw = input("Enter number to Watch (default 1): ").strip()
-                            except EOFError:
-                                raw = "1"
-                            chosen_watch = watches[int(raw) - 1 if raw.isdigit() and 1 <= int(raw) <= len(watches) else 0]
-                        else:
-                            chosen_watch = watches[0]
-
-                    if chosen_watch is not None:
-                        pages_before = len(ctx.pages)
-                        log("PORTAL", "Clicking 'Watch' on mandatory course...")
-                        chosen_watch.click()
-                        for _ in range(16):
-                            page.wait_for_timeout(500)
-                            if len(ctx.pages) > pages_before:
-                                page = _pick_best_page([p for p in ctx.pages if not p.is_closed()])
-                                page.bring_to_front()
-                                log("PORTAL", f"Switched to newly opened tab: {page.url}")
-                                break
-                            if "astra-xr.com" in (page.url or ""):
-                                break
-                    else:
-                        now = time.monotonic()
-                        if now - last_heartbeat >= 6.0:
-                            log("PORTAL", "Waiting for Mandatory Courses 'Watch' button to load...")
-                            last_heartbeat = now
-                        _pump_wait(page, 1500)
-                    consecutive_errors = 0
-                    continue
-
-                # State 3: Astra SSO Token Redirect or Expired Session
-                if "astra-xr.com" in cur_url and "/login" in cur_url:
-                    if "/login?" in cur_url and "token=" in cur_url:
-                        log("SSO", "Completing Astra SSO token login redirect...")
-                        _pump_wait(page, 1500)
-                    else:
-                        log("AUTH", "Saved Astra session expired/not signed in; opening TNskills portal login...")
-                        safe_goto(page, BASE_URL)
-                    continue
-
-                # State 4: Astra Course Overview / Dashboard (before /study_area)
-                if "astra-xr.com" in cur_url and "/study_area" not in cur_url:
-                    if "/courses/" in cur_url:
-                        course_overview_url = cur_url
