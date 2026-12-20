@@ -72,7 +72,10 @@
                 if is_last_prompt:
                     fin = dialog.locator("button:has-text('FINISH'), button:has-text('COMPLETE ACTIVITY'), button:has-text('MARK AS COMPLETE')").first
                     if fin.count() > 0 and fin.is_enabled():
-                        fin.click()
+                        try:
+                            fin.click(timeout=5000)
+                        except PlaywrightError:
+                            pass
                         page.wait_for_timeout(800)
                         break
 
@@ -187,6 +190,3 @@ def process_study_page(page: Page, bank: dict[str, Any], engine: FreeTierGeminiE
     attempted_titles: set[str] = set()
     for _ in range(12):
         # Skip if header already reports N activities / N completed
-        pa_status = page.evaluate("""() => {
-            const idx = document.body.innerText.indexOf('Practice Activities');
-            if (idx < 0) return null;

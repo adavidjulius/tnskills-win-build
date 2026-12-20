@@ -1,3 +1,6 @@
+        pa_status = page.evaluate("""() => {
+            const idx = document.body.innerText.indexOf('Practice Activities');
+            if (idx < 0) return null;
             const head = document.body.innerText.slice(idx, idx + 220);
             const m = head.match(/(\\d+)\\s+activit(?:y|ies)\\s+(\\d+)\\s+completed/i);
             return m ? { total: Number(m[1]), done: Number(m[2]) } : null;
@@ -215,6 +218,3 @@ def _build_api_completion_payload(
         if items and isinstance(items[0], dict) and ("order" in items[0] or "correct_order" in items[0]):
             correct_order = sorted(items, key=lambda x: x.get("order", x.get("correct_order", 0)))
         else:
-            seq = lookup_best_match(title, bank.get("reorder", {}), threshold=0.65)
-            correct_order = seq if isinstance(seq, list) and seq else items
-        return (
